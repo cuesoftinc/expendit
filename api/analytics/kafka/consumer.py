@@ -17,7 +17,7 @@ from aiokafka import AIOKafkaConsumer, TopicPartition
 from app.config import Settings
 from contract import Contract, ContractError
 from kafka import envelope
-from kafka.client import connection_kwargs
+from kafka.client import connection_kwargs, start_with_retry
 from kafka.topics import TOPIC_FOR
 from storage import ObjectMissing, ObjectStore
 
@@ -78,7 +78,7 @@ class Consumer:
         self.running = False
 
     async def start(self) -> None:
-        await self._consumer.start()
+        await start_with_retry(self.group, self._consumer.start)
         self._task = asyncio.create_task(self._run(), name=f"consumer-{self.group}")
         self.running = True
         log.info("consumer started", extra={"group": self.group, "topics": self._topics})
