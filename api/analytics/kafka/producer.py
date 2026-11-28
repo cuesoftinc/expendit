@@ -5,7 +5,7 @@ from aiokafka import AIOKafkaProducer
 from app.config import Settings
 from contract import Contract
 from kafka import envelope
-from kafka.client import connection_kwargs
+from kafka.client import connection_kwargs, start_with_retry
 from kafka.topics import TOPIC_FOR
 from storage import ObjectStore
 
@@ -27,7 +27,7 @@ class Producer:
         )
 
     async def start(self) -> None:
-        await self._producer.start()
+        await start_with_retry("producer", self._producer.start)
 
     async def stop(self) -> None:
         await self._producer.stop()
