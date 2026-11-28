@@ -62,7 +62,7 @@ web/.env.local:
 	cp web/.env.example $@
 
 ticketkey: ## Generate an upload-ticket key pair: make ticketkey KEY_ID=2026-10
-	cd api/common && go run ./cmd/ticketkey $(KEY_ID)
+	cd api/common && go run ./cmd/ticketkey "$(KEY_ID)"
 
 run-common: api/common/.env ## Run api/common natively on :8080 (migrations run at start)
 	cd api/common && set -a && . ./.env && set +a && go run ./cmd/server
