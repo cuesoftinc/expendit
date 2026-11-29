@@ -81,3 +81,23 @@ func TestTheLevelFloorFollowsLogLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestLinesCarryTheReleaseOnlyWhenDDVersionIsSet(t *testing.T) {
+	t.Setenv("DD_VERSION", "sha-1a2b3c4")
+	var out bytes.Buffer
+	New(&out, "info").Info("line")
+	var rec map[string]any
+	if err := json.Unmarshal(out.Bytes(), &rec); err != nil {
+		t.Fatalf("not one JSON line: %v", err)
+	}
+	if rec["dd.version"] != "sha-1a2b3c4" {
+		t.Fatalf("dd.version %v, want sha-1a2b3c4: %q", rec["dd.version"], out.String())
+	}
+
+	t.Setenv("DD_VERSION", "")
+	out.Reset()
+	New(&out, "info").Info("line")
+	if bytes.Contains(out.Bytes(), []byte("dd.version")) {
+		t.Fatalf("line carries dd.version with DD_VERSION unset: %q", out.String())
+	}
+}
