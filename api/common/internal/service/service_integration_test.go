@@ -373,11 +373,11 @@ func TestIntegration(t *testing.T) {
 		t.Fatalf("Bob must not see Alice's job: %v", err)
 	}
 
-	res, err := e.imports.Confirm(ctx, alice, created.JobID)
+	res, err := e.imports.Confirm(ctx, alice, created.JobID, false)
 	if err != nil || res.Imported != 1 || res.Discarded != 1 {
 		t.Fatalf("confirm: %+v %v", res, err)
 	}
-	if res2, err := e.imports.Confirm(ctx, alice, created.JobID); err != nil || res2.Imported != 1 {
+	if res2, err := e.imports.Confirm(ctx, alice, created.JobID, false); err != nil || res2.Imported != 1 {
 		t.Fatalf("second confirm must be a no-op: %+v %v", res2, err)
 	}
 	page, err := e.ledger.Txns(ctx, alice, repository.TxnFilter{AnomalyOnly: true})
@@ -546,5 +546,126 @@ func TestIntegration(t *testing.T) {
 	}
 	if after := len(e.outbox(t, kafka.EventComputeRequested)); after != before {
 		t.Fatalf("seeding queued messages: %d -> %d", before, after)
+	}
+}
+
+// A statement read in parts with a part that failed is incomplete: the review
+// carries which part is missing and which part each row came from, ordinary
+// confirmation is refused with nothing written, and only the person's explicit
+// acceptance imports what was read.
+func TestIncompleteImportNeedsAcceptance(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	alice := e.signIn(t, "uid-incomplete", "incomplete@example.com")
+
+	created, err := e.imports.Create(ctx, alice, service.CreateImport{FileName: "stmt.pdf", Size: 100}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	objKey := "expendit/test/tmp/" + created.JobID + "/" + jti(t, created.UploadTicket)
+	e.store.objects[objKey] = []byte("%PDF")
+	upload, _ := json.Marshal(map[string]any{
+		"ticket_id": jti(t, created.UploadTicket), "org_id": alice.OrgID, "target": map[string]string{"kind": "import_job", "id": created.JobID},
+		"file_name": "stmt.pdf", "file_type": "pdf", "object": map[string]any{"bucket": "test", "key": objKey, "size": 4},
+	})
+	if err := e.imports.OnUploadReceived(ctx, upload, e.statements.UploadRouter()); err != nil {
+		t.Fatal(err)
+	}
+
+	date := time.Now().AddDate(0, 0, -3).Format("2006-01-02")
+	row := func(desc string, dup bool, part int) map[string]any {
+		return map[string]any{"txn_date": date, "amount": 4500, "direction": "expense", "description": desc,
+			"category_name": "Food", "ai_categorized": false, "is_duplicate": dup, "source_part": part}
+	}
+	processed, _ := json.Marshal(map[string]any{
+		"job_id": created.JobID, "org_id": alice.OrgID, "status": "completed", "file_type": "pdf",
+		"total_parsed": 3, "duplicates_found": 1,
+		// Two real same-day, same-value purchases: both are staged, the second flagged for review.
+		"transactions": []map[string]any{row("CHICKEN REPUBLIC IKEJA", false, 1), row("CHICKEN REPUBLIC IKEJA", true, 1), row("SHOPRITE LEKKI", false, 3)},
+		"summary":      map[string]any{"total_income": 0, "total_expense": 13500, "net": -13500, "by_category": map[string]any{"Food": 13500}},
+		"anomalies":    []map[string]any{},
+		"warnings":     []string{"1 of 3 parts of this statement could not be read; transactions are missing. Check the statement before importing."},
+		"incomplete":   true,
+		"extraction": map[string]any{"parts_total": 3, "parts_failed": 1,
+			"parts": []map[string]any{{"index": 1, "status": "read"}, {"index": 2, "status": "failed"}, {"index": 3, "status": "read"}}},
+	})
+	if err := e.contract.Validate(kafka.EventImportProcessed, processed); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.imports.OnImportProcessed(ctx, processed); err != nil {
+		t.Fatal(err)
+	}
+
+	detail, err := e.imports.Get(ctx, alice, created.JobID)
+	if err != nil || detail.Job.Status != "completed" || !detail.Job.Incomplete || len(detail.Staged) != 3 {
+		t.Fatalf("incomplete job in review: %+v %v", detail, err)
+	}
+	if x := detail.Job.Extraction; x == nil || x.PartsTotal != 3 || x.PartsFailed != 1 || len(x.Parts) != 3 || x.Parts[1].Status != "failed" {
+		t.Fatalf("extraction must reach review part by part: %+v", x)
+	}
+	if p := detail.Staged[2].SourcePart; p == nil || *p != 3 {
+		t.Fatalf("each staged row keeps its source part: %+v", detail.Staged[2])
+	}
+
+	if _, err := e.imports.Confirm(ctx, alice, created.JobID, false); code(err) != "import_incomplete" {
+		t.Fatalf("an incomplete import must not confirm as complete: %v", err)
+	}
+	page, err := e.ledger.Txns(ctx, alice, repository.TxnFilter{})
+	if err != nil || len(page.Items) != 0 {
+		t.Fatalf("a refused confirm must write nothing: %+v %v", page, err)
+	}
+	if after, _ := e.imports.Get(ctx, alice, created.JobID); after.Job.Confirmed {
+		t.Fatal("a refused confirm must leave the job unconfirmed")
+	}
+
+	res, err := e.imports.Confirm(ctx, alice, created.JobID, true)
+	if err != nil || res.Imported != 2 || res.Discarded != 1 {
+		t.Fatalf("an accepted incomplete import imports what was read: %+v %v", res, err)
+	}
+}
+
+// A complete import never needs the acceptance, and the acceptance does not
+// reach any other import.
+func TestCompleteImportConfirmsWithoutAcceptance(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	alice := e.signIn(t, "uid-complete", "complete@example.com")
+
+	created, err := e.imports.Create(ctx, alice, service.CreateImport{FileName: "stmt.pdf", Size: 100}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	objKey := "expendit/test/tmp/" + created.JobID + "/" + jti(t, created.UploadTicket)
+	e.store.objects[objKey] = []byte("%PDF")
+	upload, _ := json.Marshal(map[string]any{
+		"ticket_id": jti(t, created.UploadTicket), "org_id": alice.OrgID, "target": map[string]string{"kind": "import_job", "id": created.JobID},
+		"file_name": "stmt.pdf", "file_type": "pdf", "object": map[string]any{"bucket": "test", "key": objKey, "size": 4},
+	})
+	if err := e.imports.OnUploadReceived(ctx, upload, e.statements.UploadRouter()); err != nil {
+		t.Fatal(err)
+	}
+	date := time.Now().AddDate(0, 0, -3).Format("2006-01-02")
+	processed, _ := json.Marshal(map[string]any{
+		"job_id": created.JobID, "org_id": alice.OrgID, "status": "completed", "file_type": "pdf",
+		"total_parsed": 1, "duplicates_found": 0,
+		"transactions": []map[string]any{{"txn_date": date, "amount": 4500, "direction": "expense", "description": "SHOPRITE LEKKI",
+			"category_name": "Food", "ai_categorized": false, "is_duplicate": false, "source_part": 1}},
+		"summary":    map[string]any{"total_income": 0, "total_expense": 4500, "net": -4500, "by_category": map[string]any{"Food": 4500}},
+		"anomalies":  []map[string]any{},
+		"warnings":   []string{},
+		"incomplete": false,
+		"extraction": map[string]any{"parts_total": 3, "parts_failed": 0},
+	})
+	if err := e.contract.Validate(kafka.EventImportProcessed, processed); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.imports.OnImportProcessed(ctx, processed); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := e.imports.Get(ctx, alice, created.JobID); d.Job.Incomplete {
+		t.Fatal("a fully read statement is not incomplete")
+	}
+	if res, err := e.imports.Confirm(ctx, alice, created.JobID, false); err != nil || res.Imported != 1 {
+		t.Fatalf("complete import confirm: %+v %v", res, err)
 	}
 }

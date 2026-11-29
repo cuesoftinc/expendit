@@ -179,6 +179,8 @@ const importJob = (overrides: Partial<ImportJob> = {}): ImportJob => ({
     { rule_id: "duplicate_charge", severity: "info", note: "2 candidates" },
   ],
   warnings: [],
+  incomplete: false,
+  extraction: null,
   error_code: null,
   confirmed: true,
   created_at: "2026-07-01T09:00:00Z",

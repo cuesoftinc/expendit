@@ -5,7 +5,7 @@ from datetime import date, datetime
 import pytest
 
 from extract.ai import enhancer as enhancer_module
-from extract.ai.enhancer import AIEnhancer, PdfExtraction, _split_text_into_chunks
+from extract.ai.enhancer import AIEnhancer, PdfExtraction, PdfPart, _split_text_into_chunks
 from extract.dedup.detector import DuplicateDetector, LedgerRow
 from extract.parse.raw_transaction import RawTransaction
 from extract.pipeline import ImportPipeline
@@ -65,6 +65,28 @@ async def test_failed_chunk_is_counted_not_skipped():
     out = await ai.extract_transactions(pdf_text(3))
     assert (out.chunks_total, out.chunks_failed) == (3, 1)
     assert [t.description for t in out.transactions] == ["A", "C"]
+
+
+async def test_every_part_reports_its_status_and_every_row_its_part():
+    fail = RuntimeError("no available Groq model")
+    ai = ScriptedEnhancer(
+        [
+            rows_json(("2026-09-01", 100, "A", "expense"), ("2026-09-01", 150, "A2", "expense")),
+            fail,
+            fail,
+            rows_json(("2026-09-03", 300, "C", "expense")),
+        ]
+    )
+    out = await ai.extract_transactions(pdf_text(3))
+    assert [(p.index, p.status) for p in out.parts] == [(1, "read"), (2, "failed"), (3, "read")]
+    assert [(t.description, t.source_part) for t in out.transactions] == [("A", 1), ("A2", 1), ("C", 3)]
+
+
+async def test_part_that_read_no_transactions_is_read_not_failed():
+    ai = ScriptedEnhancer(["[]", rows_json(("2026-09-02", 200, "B", "expense"))])
+    out = await ai.extract_transactions(pdf_text(2))
+    assert [(p.index, p.status) for p in out.parts] == [(1, "read"), (2, "read")]
+    assert out.chunks_failed == 0 and [t.source_part for t in out.transactions] == [2]
 
 
 async def test_retried_chunk_is_booked_once_and_not_failed():
@@ -149,12 +171,14 @@ async def test_three_part_statement_with_one_failed_part_cannot_come_out_complet
 
     assert result["warnings"] and "1 of 3 parts" in result["warnings"][0]
     assert "could not be read" in result["warnings"][0]
+    assert result["incomplete"] is True and result["extraction"]["parts_failed"] == 1
 
 
 async def test_complete_extraction_has_no_incomplete_warning(contract, store, pdf_text_patch):
     extraction = PdfExtraction([raw(1, 100, "ALPHA SHOP")], chunks_total=3, chunks_failed=0)
     result = await ImportPipeline(store, ai=FakePdfAI(extraction)).run(pdf_msg(store))
     assert result["warnings"] == []
+    assert result["incomplete"] is False
 
 
 async def test_two_same_day_same_value_purchases_both_reach_review(contract, store, pdf_text_patch):
@@ -202,3 +226,108 @@ async def test_gemini_payloads_carry_an_output_ceiling():
     assert len(ceilings) == 3 and all(isinstance(c, int) and 0 < c <= 16384 for c in ceilings)
     assert ceilings[1] < ceilings[0]  # summaries stay shorter than extraction, as on the Groq path
     assert ceilings[0] == ceilings[2]
+
+
+@pytest.fixture
+def three_part_pdf(monkeypatch, pdf_text_patch):
+    from extract import pipeline
+
+    monkeypatch.setattr(pipeline, "extract_pdf_text", lambda data: pdf_text(3))
+    monkeypatch.setattr(pipeline, "trim_pdf_text", lambda text, n: text)
+
+
+FAIL = RuntimeError("no available Groq model")
+
+
+async def test_three_part_statement_with_one_failed_part_is_incomplete(contract, store, three_part_pdf):
+    ai = ScriptedEnhancer(
+        [
+            rows_json(("2026-09-01", 100, "ALPHA SHOP", "expense")),
+            FAIL,
+            FAIL,
+            rows_json(("2026-09-03", 300, "GAMMA SHOP", "expense")),
+        ]
+    )
+    result = await ImportPipeline(store, ai=ai).run(pdf_msg(store))
+    contract.validate_data(topics.IMPORT_PROCESSED, result)
+
+    assert result["status"] == "completed" and result["incomplete"] is True
+    assert result["extraction"] == {
+        "parts_total": 3,
+        "parts_failed": 1,
+        "parts": [{"index": 1, "status": "read"}, {"index": 2, "status": "failed"}, {"index": 3, "status": "read"}],
+    }
+    assert [r["source_part"] for r in result["transactions"]] == [1, 3]
+    assert result["warnings"] and "1 of 3 parts" in result["warnings"][0]
+
+
+async def test_failed_part_retried_to_success_is_complete_and_booked_once(contract, store, three_part_pdf):
+    ai = ScriptedEnhancer(
+        [
+            rows_json(("2026-09-01", 100, "ALPHA SHOP", "expense")),
+            FAIL,  # part 2, first attempt
+            rows_json(("2026-09-02", 200, "BETA SHOP", "expense")),  # part 2, retried
+            rows_json(("2026-09-03", 300, "GAMMA SHOP", "expense")),
+        ]
+    )
+    result = await ImportPipeline(store, ai=ai).run(pdf_msg(store))
+    contract.validate_data(topics.IMPORT_PROCESSED, result)
+
+    assert result["incomplete"] is False and result["extraction"]["parts_failed"] == 0
+    assert [r["description"] for r in result["transactions"]] == ["ALPHA SHOP", "BETA SHOP", "GAMMA SHOP"]
+    assert [r["source_part"] for r in result["transactions"]] == [1, 2, 3]
+    assert result["total_parsed"] == 3 and not any(r["is_duplicate"] for r in result["transactions"])
+    assert ai.calls == 4  # only the failed part was asked again
+    assert result["warnings"] == []
+
+
+async def test_identical_rows_in_different_parts_are_not_a_retry_double_book(contract, store, three_part_pdf):
+    same = ("2026-09-02", 4500, "CHICKEN REPUBLIC IKEJA", "expense")
+    ai = ScriptedEnhancer([rows_json(same), rows_json(same), "[]"])
+    msg = pdf_msg(store)
+    msg["reference"]["ledger"] = []
+    result = await ImportPipeline(store, ai=ai).run(msg)
+    contract.validate_data(topics.IMPORT_PROCESSED, result)
+
+    assert result["incomplete"] is False
+    assert len(result["transactions"]) == 2  # both reach review
+    assert [r["is_duplicate"] for r in result["transactions"]] == [False, True]  # the second only flagged
+
+
+async def test_same_day_same_value_opposite_directions_are_never_duplicates(contract, store, pdf_text_patch):
+    extraction = PdfExtraction(
+        [raw(2, 5000, "TRANSFER ADE", "expense"), raw(2, 5000, "TRANSFER ADE", "income"), raw(2, 5000, "TRANSFER ADE", "expense")],
+        chunks_total=1,
+        chunks_failed=0,
+        parts=[PdfPart(1, "read")],
+    )
+    msg = pdf_msg(store)
+    msg["reference"]["ledger"] = []
+    result = await ImportPipeline(store, ai=FakePdfAI(extraction)).run(msg)
+    contract.validate_data(topics.IMPORT_PROCESSED, result)
+
+    assert [(r["direction"], r["is_duplicate"]) for r in result["transactions"]] == [
+        ("expense", False),
+        ("income", False),
+        ("expense", True),
+    ]
+    assert result["duplicates_found"] == 1
+
+
+async def test_statement_not_read_in_parts_reports_no_completeness(contract, store, monkeypatch, pdf_text_patch):
+    from extract import pipeline
+
+    monkeypatch.setattr(pipeline, "parse_pdf", lambda data: [raw(1, 100, "ALPHA SHOP")])
+    result = await ImportPipeline(store, ai=FakePdfAI(PdfExtraction([], 2, 2))).run(pdf_msg(store))
+    contract.validate_data(topics.IMPORT_PROCESSED, result)
+    assert "incomplete" not in result and "extraction" not in result
+    assert "source_part" not in result["transactions"][0]
+
+
+async def test_csv_import_carries_no_part_or_completeness(contract, store):
+    msg = copy.deepcopy(example("import.ready")["data"])
+    store.objects[msg["file"]["key"]] = b"Date,Description,Amount\n2026-09-05,BOLT RIDE LAGOS,-12000\n"
+    result = await ImportPipeline(store, ai=None).run(msg | {"file_type": "csv", "file_name": "s.csv", "ai_allowed": False})
+    contract.validate_data(topics.IMPORT_PROCESSED, result)
+    assert result["status"] == "completed" and "incomplete" not in result
+    assert all("source_part" not in r for r in result["transactions"])

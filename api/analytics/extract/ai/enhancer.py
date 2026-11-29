@@ -9,7 +9,7 @@ import asyncio
 import base64
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import google.auth
 import google.auth.transport.requests
@@ -57,10 +57,17 @@ class TransactionInput:
 
 
 @dataclass
+class PdfPart:
+    index: int  # 1-based, in statement order
+    status: str  # "read" | "failed"
+
+
+@dataclass
 class PdfExtraction:
     transactions: list[RawTransaction]
     chunks_total: int
     chunks_failed: int
+    parts: list[PdfPart] = field(default_factory=list)
 
 
 class AIEnhancer:
@@ -274,10 +281,11 @@ class AIEnhancer:
 
     async def extract_transactions(self, raw_text: str) -> PdfExtraction:
         """Splits large PDF text into chunks and merges results. A chunk that
-        still fails after one retry is counted, never silently skipped."""
+        still fails after one retry is recorded as a failed part, never silently
+        skipped; every row keeps the part it came from."""
         chunks = _split_text_into_chunks(raw_text, _PDF_CHUNK_SIZE)
-        all_txns: list[dict] = []
-        failed = 0
+        all_txns: list[RawTransaction] = []
+        parts: list[PdfPart] = []
 
         for i, chunk in enumerate(chunks):
             if i > 0:
@@ -305,11 +313,16 @@ class AIEnhancer:
                     break
                 ai_txns = None
             if ai_txns is None:
-                failed += 1
+                parts.append(PdfPart(i + 1, "failed"))
                 continue
-            all_txns.extend(t for t in ai_txns if isinstance(t, dict) and _valid_ai_txn(t))
+            parts.append(PdfPart(i + 1, "read"))
+            rows = _to_raw_transactions([t for t in ai_txns if isinstance(t, dict) and _valid_ai_txn(t)])
+            for row in rows:
+                row.source_part = i + 1
+            all_txns.extend(rows)
 
-        return PdfExtraction(_to_raw_transactions(all_txns), len(chunks), failed)
+        failed = sum(1 for p in parts if p.status == "failed")
+        return PdfExtraction(all_txns, len(chunks), failed, parts)
 
 
 def _valid_ai_txn(t: dict) -> bool:

@@ -17,6 +17,7 @@ import {
   useImportsController,
   useOrg,
 } from "@/controllers";
+import { incompleteMessage } from "@/models";
 import type { StagedTransaction, TxnEntry } from "@/models";
 import Banner from "@/components/ui/Banner";
 import Button from "@/components/ui/Button";
@@ -57,6 +58,7 @@ export const JobDetailView: React.FC = () => {
   const imports = useImportsController(activeOrgId);
   const { items: categories } = useCategoriesController(activeOrgId);
   const [committing, setCommitting] = useState(false);
+  const [acceptedIncomplete, setAcceptedIncomplete] = useState(false);
   const [toast, setToast] = useState<{
     message: string;
     kind: "info" | "error";
@@ -104,7 +106,10 @@ export const JobDetailView: React.FC = () => {
     if (!job) return;
     setCommitting(true);
     try {
-      const result = await imports.confirm(job.id);
+      const result = await imports.confirm(
+        job.id,
+        job.incomplete && acceptedIncomplete,
+      );
       router.push(`/dashboard/transactions?imported=${result.imported}`);
     } catch (err) {
       setToast({
@@ -287,8 +292,32 @@ export const JobDetailView: React.FC = () => {
         state={committing ? "committing" : "reviewing"}
         onCommit={() => void confirm()}
         onDiscardDuplicates={() => void discardDuplicates()}
+        incomplete={
+          job.incomplete
+            ? {
+                accepted: acceptedIncomplete,
+                onAcceptedChange: setAcceptedIncomplete,
+              }
+            : undefined
+        }
         warnings={
-          job.warnings.length > 0 ? (
+          job.incomplete ? (
+            <Banner
+              kind="error"
+              action={
+                <Button
+                  kind="quiet"
+                  size="sm"
+                  onClick={() => router.push("/dashboard/imports?upload=1")}
+                >
+                  Upload Again
+                </Button>
+              }
+            >
+              <span className="font-medium">Incomplete import.</span>{" "}
+              {incompleteMessage(job)}
+            </Banner>
+          ) : job.warnings.length > 0 ? (
             <Banner kind="warn">{job.warnings.join(" · ")}</Banner>
           ) : undefined
         }

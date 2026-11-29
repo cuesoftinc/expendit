@@ -33,6 +33,20 @@ export async function POST(request: Request, context: Context) {
     return ok({ imported: job.imported, discarded: 0 });
   }
 
+  // An incomplete import (part of the statement not read) is confirmed only
+  // when the person accepts the missing rows; nothing is written otherwise.
+  const body = (await request.json().catch(() => null)) as {
+    accept_incomplete?: boolean;
+  } | null;
+  if (job.incomplete && body?.accept_incomplete !== true) {
+    return fail(
+      409,
+      "import_incomplete",
+      "Part of this statement could not be read, so transactions are missing. Upload it again, or accept that rows are missing to import what was read",
+      { extraction: job.extraction },
+    );
+  }
+
   const staged = db.stagedTxns.filter((row) => row.job_id === jobId);
   const toImport = staged.filter(
     (row) => !row.is_duplicate || row.include_duplicate,

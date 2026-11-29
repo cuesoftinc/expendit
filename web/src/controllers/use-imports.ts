@@ -108,8 +108,11 @@ export const useImportsController = (orgId?: string) => {
   );
 
   const confirm = useCallback(
-    async (jobId: string) => {
-      const result = await importsRepo.confirm(jobId, { orgId });
+    async (jobId: string, acceptIncomplete = false) => {
+      const result = await importsRepo.confirm(jobId, {
+        orgId,
+        acceptIncomplete,
+      });
       await refresh();
       setActiveJob(null);
       setStaged([]);

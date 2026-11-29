@@ -35,7 +35,7 @@ flowchart TD
 | Upload | `POST /uploads` (multipart `file`) with `Upload-Ticket`: a single-use, 5-minute Ed25519 ticket (S-5). The gateway checks the signature and size before reading the body, then the magic bytes against the declared type. It writes the file to `tmp/` and answers `202`. |
 | Processing | api/analytics consumes `import.ready` (a pointer plus reference data) over Kafka. Job status goes `processing → completed \| failed`; poll every 2s with backoff, or SSE later. The UI shows the MI-2 AI-sparkle stage. The raw file is deleted once api/common stores the result (S-4). |
 | Staged review | duplicates pre-flagged (`is_duplicate`) and excluded from the confirm count by default — user can re-include (false positives happen with recurring identical payments); AI categories carry the ✨ mark until touched |
-| Confirm | `POST /import/:jobId/confirm` idempotent (second call → 200 no-op); writes ledger rows atomically — partial confirm is impossible: all-or-error |
+| Confirm | `POST /import/:jobId/confirm` idempotent (second call → 200 no-op); writes ledger rows atomically — partial confirm is impossible: all-or-error. An **incomplete** job (a statement part could not be read) answers `409 import_incomplete` and writes nothing, unless the body carries `{"accept_incomplete": true}` |
 | Discard | purges staging + job summary immediately |
 
 ## 3. Failure taxonomy **[Built 2026-10-05]**
@@ -49,16 +49,22 @@ flowchart TD
 | `503 ai_unavailable` | AI provider unavailable (Vertex in cloud, X-4; BYO Groq/Gemini self-host) and the file type needs AI (image; PDF after regex fallback fails) | "AI processing is temporarily unavailable" + retry later; CSV path unaffected |
 | `403 consent_required` | `ai_processing` consent declined + file type needs AI (images always; PDFs proceed regex-only without AI, with a "reduced accuracy" banner) | consent sheet re-offer |
 | `409 job_already_confirmed` | double confirm race | treat as success (idempotent) |
+| `409 import_incomplete` | part of a statement read in parts could not be read (`incomplete: true`) | review banner names the missing parts; "Import N Anyway" stays disabled until the person ticks "I understand transactions are missing"; "Upload Again" offered |
 | worker crash mid-job | job auto-marked `failed` by timeout reaper (10 min) | "Something went wrong — nothing was imported" + retry (new job) |
 
-Partial AI extraction (some pages parse, some don't): job completes with
-`warnings: ["3 of 12 pages could not be parsed"]` — surfaced as a banner on
-the review table, never silent.
+Partial AI extraction (some parts parse, some don't): a failed part is
+retried once; if it still fails the job completes with `incomplete: true`,
+`extraction: {parts_total, parts_failed, parts[{index, status}]}` and a
+warning ("1 of 3 parts of this statement could not be read"). Every staged
+row carries `source_part`. The review shows the banner and holds ordinary
+confirmation (see Confirm above), never silent.
 
 ## 4. Duplicate semantics
 
 - Detector compares staged rows against **ledger + other staged jobs** on
   (date ±1d, amount exact, same direction, normalized description similarity).
+  Flagged rows are never dropped: two real same-day, same-value purchases both
+  reach review, the later one flagged and re-includable.
 - Re-uploading the same statement month → most rows flagged; confirm imports
   only the unflagged remainder — the "overlapping statements" case just works.
 - Confirmed duplicates are the user's explicit choice (re-included manually).
