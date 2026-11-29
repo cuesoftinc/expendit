@@ -63,11 +63,15 @@ const caption = (
       return "0 transactions found — check file contents";
     case "needs-review": {
       const staged = `${job.total_parsed} staged for review`;
-      return job.duplicates_found > 0
-        ? `${staged} · ${job.duplicates_found} ${
-            job.duplicates_found === 1 ? "duplicate" : "duplicates"
-          } flagged`
-        : staged;
+      const flagged =
+        job.duplicates_found > 0
+          ? `${staged} · ${job.duplicates_found} ${
+              job.duplicates_found === 1 ? "duplicate" : "duplicates"
+            } flagged`
+          : staged;
+      return job.incomplete
+        ? `${flagged} · part of the statement was not read`
+        : flagged;
     }
     case "completed-bank":
       return `${job.imported} ${

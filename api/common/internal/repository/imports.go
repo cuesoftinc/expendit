@@ -11,19 +11,25 @@ import (
 )
 
 const jobCols = `id, org_id, source, status, file_name, file_type, total_parsed, duplicates_found, imported, summary,
-	ai_summary, anomalies, warnings, error_code, confirmed, created_at, completed_at, created_by, object_key`
+	ai_summary, anomalies, warnings, incomplete, extraction, error_code, confirmed, created_at, completed_at, created_by, object_key`
 
 func scanJob(row pgx.Row) (*model.ImportJob, error) {
 	var j model.ImportJob
-	var summary, anomalies, warnings []byte
+	var summary, anomalies, warnings, extraction []byte
 	if err := row.Scan(&j.ID, &j.OrgID, &j.Source, &j.Status, &j.FileName, &j.FileType, &j.TotalParsed, &j.DuplicatesFound,
-		&j.Imported, &summary, &j.AISummary, &anomalies, &warnings, &j.ErrorCode, &j.Confirmed, &j.CreatedAt, &j.CompletedAt,
+		&j.Imported, &summary, &j.AISummary, &anomalies, &warnings, &j.Incomplete, &extraction, &j.ErrorCode, &j.Confirmed, &j.CreatedAt, &j.CompletedAt,
 		&j.CreatedBy, &j.ObjectKey); err != nil {
 		return nil, translate(err)
 	}
 	if len(summary) > 0 {
 		j.Summary = &model.ImportSummary{}
 		if err := json.Unmarshal(summary, j.Summary); err != nil {
+			return nil, err
+		}
+	}
+	if len(extraction) > 0 {
+		j.Extraction = &model.Extraction{}
+		if err := json.Unmarshal(extraction, j.Extraction); err != nil {
 			return nil, err
 		}
 	}
@@ -127,6 +133,8 @@ type ImportResult struct {
 	AISummary       *string
 	Anomalies       []model.Anomaly
 	Warnings        []string
+	Incomplete      bool
+	Extraction      *model.Extraction
 }
 
 func CompleteImport(ctx context.Context, tx pgx.Tx, id string, r ImportResult) error {
@@ -138,9 +146,9 @@ func CompleteImport(ctx context.Context, tx pgx.Tx, id string, r ImportResult) e
 	}
 	_, err := tx.Exec(ctx, `UPDATE import_job SET status = $2, error_code = $3, file_type = coalesce($4, file_type),
 		total_parsed = $5, duplicates_found = $6, summary = $7, ai_summary = $8, anomalies = $9, warnings = $10,
-		completed_at = now() WHERE id = $1`,
+		incomplete = $11, extraction = $12, completed_at = now() WHERE id = $1`,
 		id, r.Status, r.ErrorCode, r.FileType, r.TotalParsed, r.DuplicatesFound, jsonOrNil(r.Summary), r.AISummary,
-		mustJSON(r.Anomalies), mustJSON(r.Warnings))
+		mustJSON(r.Anomalies), mustJSON(r.Warnings), r.Incomplete, jsonOrNil(r.Extraction))
 	return err
 }
 
@@ -154,18 +162,18 @@ func InsertStaged(ctx context.Context, tx pgx.Tx, orgID, jobID string, position 
 		anomalies = []model.Anomaly{}
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO staged_txn (job_id, org_id, position, description, amount, direction, category_id,
-		ai_categorized, is_duplicate, txn_date, anomalies) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		ai_categorized, is_duplicate, txn_date, anomalies, source_part) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (job_id, position) DO NOTHING`,
-		jobID, orgID, position, s.Description, s.Amount, s.Direction, s.CategoryID, s.AICategorized, s.IsDuplicate, s.TxnDate, mustJSON(anomalies))
+		jobID, orgID, position, s.Description, s.Amount, s.Direction, s.CategoryID, s.AICategorized, s.IsDuplicate, s.TxnDate, mustJSON(anomalies), s.SourcePart)
 	return err
 }
 
-const stagedCols = `id, job_id, description, amount, direction, category_id, ai_categorized, is_duplicate, include_duplicate, to_char(txn_date, 'YYYY-MM-DD')`
+const stagedCols = `id, job_id, description, amount, direction, category_id, ai_categorized, is_duplicate, include_duplicate, to_char(txn_date, 'YYYY-MM-DD'), source_part`
 
 func scanStaged(row pgx.Row) (*model.StagedTxn, error) {
 	var s model.StagedTxn
 	if err := row.Scan(&s.ID, &s.JobID, &s.Description, &s.Amount, &s.Direction, &s.CategoryID, &s.AICategorized,
-		&s.IsDuplicate, &s.IncludeDuplicate, &s.TxnDate); err != nil {
+		&s.IsDuplicate, &s.IncludeDuplicate, &s.TxnDate, &s.SourcePart); err != nil {
 		return nil, translate(err)
 	}
 	return &s, nil

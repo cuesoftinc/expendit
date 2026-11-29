@@ -6,12 +6,15 @@
  * (the discard decision is its own affordance) · primary "Import N"
  * (single verb — the commit discards flagged duplicates per
  * flows/import.md §2) · state reviewing / committing (cascade at the
- * table) · warnings-banner slot.
+ * table) · warnings-banner slot. An incomplete import (part of the
+ * statement not read) swaps the primary action for an explicit acceptance
+ * that rows are missing: "Import N Anyway" stays disabled until it is ticked.
  */
 
 import React from "react";
 import { cn } from "@/lib/cn";
 import Button from "./Button";
+import Checkbox from "./Checkbox";
 
 export interface StagedReviewHeaderProps {
   importCount: number;
@@ -23,6 +26,11 @@ export interface StagedReviewHeaderProps {
   onDiscardDuplicates?: () => void;
   /** Warnings-banner slot (partial-extraction notices). */
   warnings?: React.ReactNode;
+  /** Set when part of the statement could not be read. */
+  incomplete?: {
+    accepted: boolean;
+    onAcceptedChange: (accepted: boolean) => void;
+  };
   className?: string;
 }
 
@@ -33,6 +41,7 @@ export const StagedReviewHeader: React.FC<StagedReviewHeaderProps> = ({
   onCommit,
   onDiscardDuplicates,
   warnings,
+  incomplete,
   className,
 }) => (
   <header
@@ -64,9 +73,25 @@ export const StagedReviewHeader: React.FC<StagedReviewHeaderProps> = ({
           {duplicateCount === 1 ? "duplicate" : "duplicates"}
         </Button>
       ) : null}
+      {incomplete ? (
+        <Checkbox
+          checked={incomplete.accepted}
+          onCheckedChange={(next) => incomplete.onAcceptedChange(next === true)}
+          label="I understand transactions are missing"
+        />
+      ) : null}
       {/* MI-3: the confirm button carries the import count. */}
-      <Button size="sm" loading={state === "committing"} onClick={onCommit}>
-        {state === "committing" ? "Committing…" : `Import ${importCount}`}
+      <Button
+        size="sm"
+        loading={state === "committing"}
+        disabled={incomplete ? !incomplete.accepted : undefined}
+        onClick={onCommit}
+      >
+        {state === "committing"
+          ? "Committing…"
+          : incomplete
+            ? `Import ${importCount} Anyway`
+            : `Import ${importCount}`}
       </Button>
     </div>
   </header>

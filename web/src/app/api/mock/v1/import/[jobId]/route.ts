@@ -49,6 +49,7 @@ const generateStagedRows = (
       ai_categorized: true,
       is_duplicate: options.clean ? false : i % 9 === 8, // 2 of 18 duplicates
       include_duplicate: false,
+      source_part: null,
       txn_date: `2026-07-${String((i % 18) + 1).padStart(2, "0")}`,
     });
   }
@@ -130,6 +131,23 @@ export async function GET(request: Request, context: Context) {
         }
       } else {
         const rows = generateStagedRows(job.id);
+        if (name.includes("incomplete")) {
+          // A three-part statement whose middle part could not be read: rows
+          // come from parts 1 and 3 only, and confirming needs acceptance.
+          rows.forEach((row, index) => {
+            row.source_part = index < rows.length / 2 ? 1 : 3;
+          });
+          job.incomplete = true;
+          job.extraction = {
+            parts_total: 3,
+            parts_failed: 1,
+            parts: [
+              { index: 1, status: "read" },
+              { index: 2, status: "failed" },
+              { index: 3, status: "read" },
+            ],
+          };
+        }
         db.stagedTxns.push(...rows);
         job.status = "completed";
         job.total_parsed = rows.length;

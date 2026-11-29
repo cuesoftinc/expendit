@@ -19,6 +19,8 @@ const job = (overrides: Partial<ImportJob> = {}): ImportJob => ({
     { rule_id: "duplicate_charge", severity: "info", note: "2 candidates" },
   ],
   warnings: [],
+  incomplete: false,
+  extraction: null,
   error_code: null,
   confirmed: true,
   created_at: "2026-07-01T09:00:00Z",
@@ -92,6 +94,17 @@ describe("ImportJobRow (design.md §8.2b)", () => {
     expect(screen.getByText("Bank sync")).toBeInTheDocument();
     expect(
       screen.getByText("209 transactions · auto-confirmed"),
+    ).toBeInTheDocument();
+  });
+
+  it("an incomplete import says on the list that part was not read", () => {
+    render(
+      <ImportJobRow
+        job={job({ confirmed: false, imported: 0, incomplete: true })}
+      />,
+    );
+    expect(
+      screen.getByText(/part of the statement was not read/),
     ).toBeInTheDocument();
   });
 });

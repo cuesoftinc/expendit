@@ -65,6 +65,8 @@ erDiagram
         json summary "totals, net, by_category, monthly_trends"
         string ai_summary "LLM narrative"
         json anomalies "typed list"
+        bool incomplete "part of the statement could not be read"
+        json extraction "parts read / failed"
         datetime created_at
         datetime completed_at
     }
@@ -77,6 +79,7 @@ erDiagram
         string direction "income | expense"
         string category "AI-assigned, user-correctable"
         bool is_duplicate
+        int source_part "statement part the row came from"
         datetime txn_date
     }
 ```

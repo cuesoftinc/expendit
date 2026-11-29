@@ -230,8 +230,9 @@ type ConfirmResult struct {
 }
 
 // Confirm writes the ledger rows atomically; a second call is a no-op 200
-// (flows/import.md §2).
-func (s *Imports) Confirm(ctx context.Context, p *middleware.Principal, id string) (*ConfirmResult, error) {
+// (flows/import.md §2). An incomplete import (part of the statement could not
+// be read) is confirmed only when the person accepts that rows are missing.
+func (s *Imports) Confirm(ctx context.Context, p *middleware.Principal, id string, acceptIncomplete bool) (*ConfirmResult, error) {
 	res := &ConfirmResult{}
 	err := s.DB.InOrg(ctx, p.OrgID, func(tx pgx.Tx) error {
 		job, err := repository.LockImportJob(ctx, tx, id)
@@ -247,6 +248,11 @@ func (s *Imports) Confirm(ctx context.Context, p *middleware.Principal, id strin
 		}
 		if job.Status != "completed" {
 			return newErr(http.StatusConflict, "job_not_ready", "This import is still processing")
+		}
+		if job.Incomplete && !acceptIncomplete {
+			return &Error{Status: http.StatusConflict, Code: "import_incomplete",
+				Message: "Part of this statement could not be read, so transactions are missing. Upload it again, or accept that rows are missing to import what was read",
+				Details: map[string]any{"extraction": job.Extraction}}
 		}
 		if res.Imported, res.Discarded, err = repository.ConfirmImport(ctx, tx, job); err != nil {
 			return err
@@ -394,6 +400,7 @@ type processedTxn struct {
 	CategoryName  string  `json:"category_name"`
 	AICategorized bool    `json:"ai_categorized"`
 	IsDuplicate   bool    `json:"is_duplicate"`
+	SourcePart    *int    `json:"source_part"`
 }
 
 type processedAnomaly struct {
@@ -414,6 +421,8 @@ type importProcessed struct {
 	AISummary       *string              `json:"ai_summary"`
 	Anomalies       []processedAnomaly   `json:"anomalies"`
 	Warnings        []string             `json:"warnings"`
+	Incomplete      bool                 `json:"incomplete"`
+	Extraction      *model.Extraction    `json:"extraction"`
 }
 
 // OnImportProcessed stores analytics' decisions exactly as made, then
@@ -463,7 +472,7 @@ func (s *Imports) OnImportProcessed(ctx context.Context, raw json.RawMessage) er
 			}
 			err := repository.InsertStaged(ctx, tx, msg.OrgID, job.ID, i, model.StagedTxn{
 				Description: t.Description, Amount: t.Amount, Direction: t.Direction, CategoryID: categoryID,
-				AICategorized: t.AICategorized, IsDuplicate: t.IsDuplicate, TxnDate: t.TxnDate,
+				AICategorized: t.AICategorized, IsDuplicate: t.IsDuplicate, TxnDate: t.TxnDate, SourcePart: t.SourcePart,
 			}, rowAnomalies[i])
 			if err != nil {
 				return err
@@ -472,6 +481,7 @@ func (s *Imports) OnImportProcessed(ctx context.Context, raw json.RawMessage) er
 		return repository.CompleteImport(ctx, tx, job.ID, repository.ImportResult{
 			Status: "completed", FileType: msg.FileType, TotalParsed: msg.TotalParsed, DuplicatesFound: msg.DuplicatesFound,
 			Summary: msg.Summary, AISummary: msg.AISummary, Anomalies: jobAnomalies, Warnings: msg.Warnings,
+			Incomplete: msg.Incomplete || (msg.Extraction != nil && msg.Extraction.PartsFailed > 0), Extraction: msg.Extraction,
 		})
 	})
 	if err == nil {

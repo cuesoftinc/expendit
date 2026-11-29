@@ -119,26 +119,42 @@ type ImportSummary struct {
 }
 
 type ImportJob struct {
-	ID              string          `json:"id"`
-	OrgID           string          `json:"org_id"`
-	Source          string          `json:"source"`
-	Status          string          `json:"status"`
-	FileName        *string         `json:"file_name"`
-	FileType        *string         `json:"file_type"`
-	TotalParsed     int             `json:"total_parsed"`
-	DuplicatesFound int             `json:"duplicates_found"`
-	Imported        int             `json:"imported"`
-	Summary         *ImportSummary  `json:"summary"`
-	AISummary       *string         `json:"ai_summary"`
-	Anomalies       []Anomaly       `json:"anomalies"`
-	Warnings        []string        `json:"warnings"`
-	ErrorCode       *string         `json:"error_code"`
-	Confirmed       bool            `json:"confirmed"`
-	CreatedAt       time.Time       `json:"created_at"`
-	CompletedAt     *time.Time      `json:"completed_at"`
-	CreatedBy       *string         `json:"-"`
-	ObjectKey       *string         `json:"-"`
-	Raw             json.RawMessage `json:"-"`
+	ID              string         `json:"id"`
+	OrgID           string         `json:"org_id"`
+	Source          string         `json:"source"`
+	Status          string         `json:"status"`
+	FileName        *string        `json:"file_name"`
+	FileType        *string        `json:"file_type"`
+	TotalParsed     int            `json:"total_parsed"`
+	DuplicatesFound int            `json:"duplicates_found"`
+	Imported        int            `json:"imported"`
+	Summary         *ImportSummary `json:"summary"`
+	AISummary       *string        `json:"ai_summary"`
+	Anomalies       []Anomaly      `json:"anomalies"`
+	Warnings        []string       `json:"warnings"`
+	// Incomplete: part of the statement could not be read, so the rows below
+	// are not the whole statement. Confirming needs the person's acceptance.
+	Incomplete  bool            `json:"incomplete"`
+	Extraction  *Extraction     `json:"extraction"`
+	ErrorCode   *string         `json:"error_code"`
+	Confirmed   bool            `json:"confirmed"`
+	CreatedAt   time.Time       `json:"created_at"`
+	CompletedAt *time.Time      `json:"completed_at"`
+	CreatedBy   *string         `json:"-"`
+	ObjectKey   *string         `json:"-"`
+	Raw         json.RawMessage `json:"-"`
+}
+
+// Extraction is how a statement read in parts came out, part by part.
+type Extraction struct {
+	PartsTotal  int              `json:"parts_total"`
+	PartsFailed int              `json:"parts_failed"`
+	Parts       []ExtractionPart `json:"parts,omitempty"`
+}
+
+type ExtractionPart struct {
+	Index  int    `json:"index"`
+	Status string `json:"status"`
 }
 
 type StagedTxn struct {
@@ -152,6 +168,9 @@ type StagedTxn struct {
 	IsDuplicate      bool    `json:"is_duplicate"`
 	IncludeDuplicate bool    `json:"include_duplicate"`
 	TxnDate          string  `json:"txn_date"`
+	// SourcePart is the 1-based statement part the row was read from; nil
+	// when the source has no parts.
+	SourcePart *int `json:"source_part"`
 }
 
 type UploadTicket struct {
