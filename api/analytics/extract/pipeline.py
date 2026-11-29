@@ -102,7 +102,7 @@ class ImportPipeline:
             rows.append(row)
 
         if ai is not None:
-            await self._ai_categorize(ai, engine, rows)
+            await self._ai_categorize(ai, engine, rows, msg["job_id"])
 
         for row in rows:
             category_id, name = engine.resolve(row["category_name"], row["direction"])
@@ -198,7 +198,7 @@ class ImportPipeline:
 
         raise ImportFailed("unsupported_type")
 
-    async def _ai_categorize(self, ai: AIEnhancer, engine: CategorizationEngine, rows: list[dict]) -> None:
+    async def _ai_categorize(self, ai: AIEnhancer, engine: CategorizationEngine, rows: list[dict], job_id: str) -> None:
         try:
             unmatched = [r for r in rows if r["category_name"] == FALLBACK]
             if not unmatched:
@@ -209,6 +209,15 @@ class ImportPipeline:
                 if isinstance(category, str) and category.strip():
                     row["category_name"] = category.strip()
                     row["ai_categorized"] = True
+            log.info(
+                "ai categorization",
+                extra={
+                    "job_id": job_id,
+                    "rows": len(rows),
+                    "sent": len(unmatched),
+                    "categorized": sum(1 for r in unmatched if r["ai_categorized"]),
+                },
+            )
         except Exception:  # noqa: BLE001 - AI categorization is best-effort
             log.warning("ai categorization failed; keeping keyword categories")
 
