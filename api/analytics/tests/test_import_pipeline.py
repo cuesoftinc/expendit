@@ -139,3 +139,34 @@ async def test_ai_is_not_called_when_every_row_matched_a_keyword(contract):
     result = await ImportPipeline(None, ai=ai).run(bank_sync_ready(["MTN AIRTIME"], ai_allowed=True))
     assert ai.sent == []
     assert result["transactions"][0]["category_name"] == "Utility"
+
+
+async def test_ai_is_never_called_without_consent(contract):
+    ai = RecordingAI()
+    result = await ImportPipeline(None, ai=ai).run(bank_sync_ready(["ZQX VENDOR 77"], ai_allowed=False))
+    assert ai.sent == []
+    assert result["transactions"][0]["ai_categorized"] is False
+
+
+class FailingAI(RecordingAI):
+    async def batch_categorize(self, txns, valid_categories):
+        raise RuntimeError("provider down")
+
+
+async def test_failed_ai_categorization_keeps_the_keyword_categories(contract):
+    result = await ImportPipeline(None, ai=FailingAI()).run(
+        bank_sync_ready(["MTN AIRTIME", "ZQX VENDOR 77"], ai_allowed=True)
+    )
+    contract.validate_data(topics.IMPORT_PROCESSED, result)
+    by_desc = {t["description"]: t for t in result["transactions"]}
+    assert by_desc["MTN AIRTIME"]["category_name"] == "Utility"
+    assert by_desc["ZQX VENDOR 77"]["ai_categorized"] is False
+
+
+async def test_ai_categorization_logs_counts_and_never_the_descriptions(contract, caplog):
+    caplog.set_level("INFO")
+    msg = bank_sync_ready(["MTN AIRTIME", "ZQX VENDOR 77", "QWV VENDOR 12"], ai_allowed=True)
+    await ImportPipeline(None, ai=RecordingAI()).run(msg)
+    [record] = [r for r in caplog.records if r.getMessage() == "ai categorization"]
+    assert (record.job_id, record.rows, record.sent, record.categorized) == (msg["job_id"], 3, 2, 2)
+    assert "ZQX" not in caplog.text and "AIRTIME" not in caplog.text
