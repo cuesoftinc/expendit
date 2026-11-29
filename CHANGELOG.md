@@ -192,6 +192,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The database moves to the role the service connects as when Postgres allows it.
 - Partial statement imports are marked incomplete and need explicit acceptance to confirm.
 - Statement imports log categorization counts, never descriptions, and keep keyword categories when the AI call fails.
 - Deploys retry image pull errors for 45 minutes instead of 20.
