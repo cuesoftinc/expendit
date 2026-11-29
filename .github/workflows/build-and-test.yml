@@ -14,6 +14,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  release-version:
+    name: workflows · deploys set DD_VERSION
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check DD_VERSION
+        run: make check-dd-version
+
   common:
     name: api/common · vet + test + build
     runs-on: ubuntu-latest

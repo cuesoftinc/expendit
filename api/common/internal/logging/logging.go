@@ -4,16 +4,22 @@ package logging
 import (
 	"io"
 	"log/slog"
+	"os"
 	"strings"
 )
 
 // New returns a JSON logger filtered at level (LOG_LEVEL; info when unset) whose
-// lines carry Cloud Logging's severity and message in place of slog's level and msg.
+// lines carry Cloud Logging's severity and message in place of slog's level and msg,
+// and the release in dd.version when DD_VERSION is set.
 func New(w io.Writer, level string) *slog.Logger {
-	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
+	logger := slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
 		Level:       ParseLevel(level),
 		ReplaceAttr: cloudLogging,
 	}))
+	if version := strings.TrimSpace(os.Getenv("DD_VERSION")); version != "" {
+		logger = logger.With("dd.version", version)
+	}
+	return logger
 }
 
 // ParseLevel reads debug, info, warn or error; anything else is info.

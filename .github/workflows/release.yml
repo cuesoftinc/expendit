@@ -210,15 +210,15 @@ jobs:
       # can lag a fresh digest, so each deploy retries image pull failures.
       # common first: it runs the database migrations on start.
       - name: Deploy api-common
-        run: .github/scripts/deploy-with-retry.sh gcloud run services update expendit-api-common --region "$REGION" --image "$COMMON" --quiet
+        run: .github/scripts/deploy-with-retry.sh gcloud run services update expendit-api-common --region "$REGION" --image "$COMMON" --update-env-vars "DD_VERSION=sha-${GITHUB_SHA::7},DD_GIT_COMMIT_SHA=${GITHUB_SHA}" --quiet
 
       - name: Deploy api-statements
-        run: .github/scripts/deploy-with-retry.sh gcloud run services update expendit-api-statements --region "$REGION" --image "$STATEMENTS" --quiet
+        run: .github/scripts/deploy-with-retry.sh gcloud run services update expendit-api-statements --region "$REGION" --image "$STATEMENTS" --update-env-vars "DD_VERSION=sha-${GITHUB_SHA::7},DD_GIT_COMMIT_SHA=${GITHUB_SHA}" --quiet
 
       - name: Deploy api-analytics (extract + compute)
         run: |
-          .github/scripts/deploy-with-retry.sh gcloud run services update expendit-api-analytics-extract --region "$REGION" --image "$ANALYTICS" --quiet
-          .github/scripts/deploy-with-retry.sh gcloud run services update expendit-api-analytics-compute --region "$REGION" --image "$ANALYTICS" --quiet
+          .github/scripts/deploy-with-retry.sh gcloud run services update expendit-api-analytics-extract --region "$REGION" --image "$ANALYTICS" --update-env-vars "DD_VERSION=sha-${GITHUB_SHA::7},DD_GIT_COMMIT_SHA=${GITHUB_SHA}" --quiet
+          .github/scripts/deploy-with-retry.sh gcloud run services update expendit-api-analytics-compute --region "$REGION" --image "$ANALYTICS" --update-env-vars "DD_VERSION=sha-${GITHUB_SHA::7},DD_GIT_COMMIT_SHA=${GITHUB_SHA}" --quiet
 
       # Don't report success without checking the terminal state: every
       # service's latest revision must be the one serving and Ready.

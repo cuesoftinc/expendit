@@ -15,6 +15,8 @@ export class JsonLogger implements LoggerService {
     } else {
       entry.message = String(message);
     }
+    const version = process.env.DD_VERSION?.trim();
+    if (version) entry['dd.version'] = version;
     const last = context[context.length - 1];
     if (typeof last === 'string') entry.logger = last;
     process.stdout.write(`${JSON.stringify(entry)}\n`);
