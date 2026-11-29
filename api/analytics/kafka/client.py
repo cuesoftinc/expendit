@@ -12,8 +12,9 @@ from app.config import Settings
 
 log = logging.getLogger(__name__)
 
-# Seconds the first connection may keep failing before startup gives up.
-START_SECONDS = 60.0
+# Seconds the first connections may keep failing before startup gives up. A new Cloud Run revision on Direct VPC egress
+# has no outbound route for its first 40 to 55 s, and the startup probe allows 240 s.
+START_SECONDS = 150.0
 
 # First wait between startup attempts; doubles up to START_PAUSE_MAX.
 START_PAUSE = 2.0
@@ -49,10 +50,13 @@ async def start_with_retry(
     name: str,
     start: Callable[[], Awaitable[None]],
     budget: float = START_SECONDS,
+    deadline: float | None = None,
 ) -> None:
     """Runs a client's start, retrying a failed connection with backoff until
-    budget seconds have passed; the last error then propagates."""
-    deadline = time.monotonic() + budget
+    budget seconds have passed, or until the time.monotonic value deadline when
+    clients share one; the last error then propagates."""
+    if deadline is None:
+        deadline = time.monotonic() + budget
     pause = START_PAUSE
     while True:
         try:

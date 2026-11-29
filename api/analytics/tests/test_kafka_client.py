@@ -63,7 +63,7 @@ async def test_startup_gives_up_once_the_window_has_passed(clock):
     start = SlowStart(clock, fail_for=10_000)
     with pytest.raises(KafkaConnectionError):
         await start_with_retry("producer", start)
-    assert 60 - client.START_PAUSE_MAX <= clock[0] <= 60
+    assert client.START_SECONDS - client.START_PAUSE_MAX <= clock[0] <= client.START_SECONDS
 
 
 async def test_an_error_that_is_not_a_connection_failure_is_not_retried(clock):
@@ -76,3 +76,20 @@ async def test_an_error_that_is_not_a_connection_failure_is_not_retried(clock):
     with pytest.raises(ValueError):
         await start_with_retry("producer", start)
     assert calls == [1]
+
+
+async def test_clients_sharing_a_deadline_spend_one_window_between_them(clock):
+    deadline = clock[0] + 20
+    first = SlowStart(clock, fail_for=10_000)
+    with pytest.raises(KafkaConnectionError):
+        await start_with_retry("producer", first, deadline=deadline)
+    spent = clock[0]
+    second = SlowStart(clock, fail_for=10_000)
+    with pytest.raises(KafkaConnectionError):
+        await start_with_retry("consumer", second, deadline=deadline)
+    assert clock[0] <= deadline
+    assert clock[0] - spent < 20
+
+
+def test_the_window_outlasts_the_vpc_route_gap():
+    assert client.START_SECONDS >= 150

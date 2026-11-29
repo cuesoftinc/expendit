@@ -28,6 +28,7 @@ import (
 	"github.com/cuesoftinc/expendit/api/common/internal/outbox"
 	"github.com/cuesoftinc/expendit/api/common/internal/router"
 	"github.com/cuesoftinc/expendit/api/common/internal/service"
+	"github.com/cuesoftinc/expendit/api/common/internal/startup"
 	"github.com/cuesoftinc/expendit/api/common/internal/wake"
 	"github.com/cuesoftinc/expendit/api/common/migrations"
 )
@@ -105,6 +106,10 @@ func run() error {
 		c.Failures = failures[topic]
 		running = append(running, c)
 		waiters = append(waiters, c)
+	}
+	// Consumers retry their own connect; waiting here keeps the first request from landing before Kafka is reachable.
+	if err := a.Startup.Wait(ctx, startup.Dep{Name: "kafka", Ping: running[0].Ping}); err != nil {
+		return err
 	}
 	drain := drainAll(waiters)
 	publish := publishOutbox(publisher)
