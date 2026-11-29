@@ -58,13 +58,9 @@ tests/
 
 ## Run
 
-```sh
-cp .env.example .env        # points at the compose Kafka and MinIO
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8082
-```
-
-From the repo root, `docker compose up analytics` runs it with its
+From the repo root, `make run-analytics UVICORN_ARGS=--reload` copies
+`.env.example` (which points at the compose Kafka and MinIO) to `.env` when it is
+missing, installs the requirements and starts the service. `docker compose up analytics` runs it with its
 dependencies.
 
 ## Config
@@ -77,11 +73,8 @@ imports fail with `ai_unavailable`. AI runs only when the message says
 
 ## Test
 
-```sh
-pip install -r requirements.txt pytest pytest-asyncio ruff
-pytest
-ruff check .
-```
+From the repo root: `make verify-analytics` (installs the test requirements, then
+pytest and ruff).
 
 Tests validate every message they produce against the schemas in
 `api/common/contract` (`CONTRACT_DIR` overrides the location).

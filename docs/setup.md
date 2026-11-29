@@ -19,7 +19,7 @@ cp .env.example .env
 
 The root example already holds a **local-only** upload-ticket key pair, so
 compose works as is. For anything else, generate a pair with
-`cd api/common && go run ./cmd/ticketkey <kid>`.
+`make ticketkey KEY_ID=<kid>`.
 
 ## Quick start (Docker)
 
@@ -48,34 +48,38 @@ CSV and PDF (regex) imports still work.
 
 ## Running a service natively
 
-Start the dependencies with `docker compose up -d postgres kafka kafka-init redis minio`, then:
+Start the dependencies with `make deps-up`, then run each service from the repo
+root. A service's `.env` (`.env.local` for the web) is copied from its
+`.env.example` when it is missing.
 
 ```bash
 # api/common, :8080 (migrations run at start)
-cd api/common && cp .env.example .env && set -a && . ./.env && set +a && go run ./cmd/server
+make run-common
 
 # api/statements, :8081
-cd api/statements && cp .env.example .env && npm install && npm run dev
+make run-statements
 
 # api/analytics, :8082
-cd api/analytics && cp .env.example .env && pip install -r requirements.txt && uvicorn app.main:app --port 8082
+make run-analytics
 
 # web, :3000 against the real backend: Google sign-in, /api/v1
 # proxied to common (:8080) and uploads to statements (:8081)
-cd web && cp .env.example .env.local && npm install && npm run dev
+make run-web
 
 # web in TEST_MODE: the in-app mock API, no backend needed
-cd web && NEXT_PUBLIC_TEST_MODE=true npm run dev
+make run-web-mock
 ```
 
 ## Tests
 
-| Service        | Command                                                                        |
-| -------------- | ------------------------------------------------------------------------------ |
-| api/common     | `go vet ./... && go test ./...` (`-short` skips the Postgres integration test) |
-| api/statements | `npm run typecheck && npm run lint && npm test`                                |
-| api/analytics  | `pytest && ruff check .`                                                       |
-| web            | `npm run lint && npm run typecheck && npm test`; e2e: `npm run test:e2e`       |
+`make verify` runs every row below.
+
+| Service        | Command                                                                             |
+| -------------- | ----------------------------------------------------------------------------------- |
+| api/common     | `make verify-common` (`make test-common-short` skips the Postgres integration test) |
+| api/statements | `make verify-statements`                                                            |
+| api/analytics  | `make verify-analytics`                                                             |
+| web            | `make verify-web`; e2e: `make test-web-e2e`                                         |
 
 ## Docs site
 

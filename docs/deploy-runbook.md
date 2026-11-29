@@ -232,7 +232,7 @@ Names follow [system-design.md §10.3](system-design.md). Secrets are marked
 **Upload-ticket keys.** Generate once and keep the pair together:
 
 ```sh
-cd api/common && go run ./cmd/ticketkey 2026-10
+make ticketkey KEY_ID=2026-10
 # UPLOAD_TICKET_PRIVATE_KEY=2026-10:…   → common only
 # UPLOAD_TICKET_PUBLIC_KEYS=2026-10:…   → statements only
 ```

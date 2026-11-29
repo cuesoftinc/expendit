@@ -2,6 +2,8 @@
 #
 # Fires on every merge to main that touches the API services; the deploy job
 # runs in the `Sandbox` environment. No version tags: images carry the sha.
+# Only services whose inputs changed since the last successful release run are rebuilt;
+# the rest are retagged to the new sha from that run, so every service has an image at it.
 # The web app is not here: it rides Firebase App Hosting rollouts from main.
 #
 # The Cloud Run resources (services, scheduler jobs, env, secrets, IAM) are created by
@@ -21,14 +23,26 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  SERVICES: |
+    [
+      {"service":"common","image":"cuesoft/expendit-api-common","context":"api/common","file":"api/common/Dockerfile","paths":["api/common"]},
+      {"service":"statements","image":"cuesoft/expendit-api-statements","context":".","file":"api/statements/Dockerfile","paths":["api/statements","api/common/contract"]},
+      {"service":"analytics","image":"cuesoft/expendit-api-analytics","context":".","file":"api/analytics/Dockerfile","paths":["api/analytics","api/common/contract"]}
+    ]
+
 jobs:
-  images:
-    name: images · build + push
+  changes:
+    name: images · changes
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      common: ${{ steps.common.outputs.digest }}
-      statements: ${{ steps.statements.outputs.digest }}
-      analytics: ${{ steps.analytics.outputs.digest }}
+      sha: ${{ steps.plan.outputs.sha }}
+      build: ${{ steps.plan.outputs.build }}
+      retag: ${{ steps.plan.outputs.retag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -42,49 +56,125 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Tags
-        id: meta
+      # A service is retagged, not rebuilt, only when its inputs match the last successful release run and that
+      # run's image exists; any doubt builds it.
+      - name: Plan builds and retags
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
-          echo "sha=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          set -uo pipefail
+          sha12="${GITHUB_SHA::12}"
+          echo "sha=$sha12" >> "$GITHUB_OUTPUT"
+          everything() {
+            echo "$1: building every service"
+            echo "build=$(jq -c . <<<"$SERVICES")" >> "$GITHUB_OUTPUT"
+            echo "retag=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          unchanged() { git diff --quiet "$base" "$GITHUB_SHA" -- "$@"; }
+          base=$(gh run list --repo "$REPO" --workflow release.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty') || base=""
+          [ -n "$base" ] || everything "no earlier successful release run"
+          git fetch --no-tags --depth=1 origin "$base" || everything "cannot fetch $base"
+          unchanged .github/workflows/release.yml .dockerignore || everything "the release workflow or root .dockerignore changed"
+          build='[]'
+          retag='[]'
+          while read -r svc; do
+            name=$(jq -r .service <<<"$svc")
+            image=$(jq -r .image <<<"$svc")
+            mapfile -t paths < <(jq -r '.paths[]' <<<"$svc")
+            if unchanged "${paths[@]}" && docker buildx imagetools inspect "$image:${base::12}" >/dev/null 2>&1; then
+              echo "$name: unchanged since ${base::12}; retagging"
+              retag=$(jq -c --argjson s "$svc" --arg from "${base::12}" '. + [$s + {from: $from}]' <<<"$retag")
+            else
+              echo "$name: changed since ${base::12} or no image there; building"
+              build=$(jq -c --argjson s "$svc" '. + [$s]' <<<"$build")
+            fi
+          done < <(jq -c '.[]' <<<"$SERVICES")
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "retag=$retag" >> "$GITHUB_OUTPUT"
 
-      - name: Build + push api-common
-        id: common
+  build:
+    name: images · build ${{ matrix.service }}
+    needs: changes
+    if: needs.changes.outputs.build != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.build) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Build + push ${{ matrix.service }}
         uses: docker/build-push-action@v7
         with:
-          context: api/common
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           push: true
           tags: |
-            cuesoft/expendit-api-common:${{ steps.meta.outputs.sha }}
-            cuesoft/expendit-api-common:latest
-          cache-from: type=gha,scope=common
-          cache-to: type=gha,mode=max,scope=common
+            ${{ matrix.image }}:${{ needs.changes.outputs.sha }}
+            ${{ matrix.image }}:latest
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
-      - name: Build + push api-statements
-        id: statements
-        uses: docker/build-push-action@v7
-        with:
-          # Repo-root context: the image copies api/common/contract's schemas.
-          context: .
-          file: api/statements/Dockerfile
-          push: true
-          tags: |
-            cuesoft/expendit-api-statements:${{ steps.meta.outputs.sha }}
-            cuesoft/expendit-api-statements:latest
-          cache-from: type=gha,scope=statements
-          cache-to: type=gha,mode=max,scope=statements
+  images:
+    name: images · build + push
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.build.result) }}
+    runs-on: ubuntu-latest
+    outputs:
+      common: ${{ steps.digests.outputs.common }}
+      statements: ${{ steps.digests.outputs.statements }}
+      analytics: ${{ steps.digests.outputs.analytics }}
+    steps:
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v4
 
-      - name: Build + push api-analytics
-        id: analytics
-        uses: docker/build-push-action@v7
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
         with:
-          context: .
-          file: api/analytics/Dockerfile
-          push: true
-          tags: |
-            cuesoft/expendit-api-analytics:${{ steps.meta.outputs.sha }}
-            cuesoft/expendit-api-analytics:latest
-          cache-from: type=gha,scope=analytics
-          cache-to: type=gha,mode=max,scope=analytics
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      # Every service ends with an image at the new sha tag: built above or retagged from the last release.
+      - name: Retag unchanged services
+        env:
+          SHA12: ${{ needs.changes.outputs.sha }}
+          RETAG: ${{ needs.changes.outputs.retag }}
+        run: |
+          set -euo pipefail
+          while read -r svc; do
+            image=$(jq -r .image <<<"$svc")
+            from=$(jq -r .from <<<"$svc")
+            digest=$(docker buildx imagetools inspect "$image:$from" --format '{{json .Manifest}}' | jq -r .digest)
+            [ -n "$digest" ] && [ "$digest" != null ] || { echo "::error::no digest for $image:$from"; exit 1; }
+            docker buildx imagetools create --tag "$image:$SHA12" --tag "$image:latest" "$image@$digest"
+          done < <(jq -c '.[]' <<<"$RETAG")
+
+      - name: Resolve digests
+        id: digests
+        env:
+          SHA12: ${{ needs.changes.outputs.sha }}
+        run: |
+          set -euo pipefail
+          while read -r svc; do
+            name=$(jq -r .service <<<"$svc")
+            image=$(jq -r .image <<<"$svc")
+            digest=$(docker buildx imagetools inspect "$image:$SHA12" --format '{{json .Manifest}}' | jq -r .digest)
+            [ -n "$digest" ] && [ "$digest" != null ] || { echo "::error::no digest for $image:$SHA12"; exit 1; }
+            echo "$name=$digest" >> "$GITHUB_OUTPUT"
+          done < <(jq -c '.[]' <<<"$SERVICES")
 
   deploy:
     name: deploy · Cloud Run (Sandbox)
