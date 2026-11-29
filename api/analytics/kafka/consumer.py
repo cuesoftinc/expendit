@@ -77,8 +77,8 @@ class Consumer:
         self._task: asyncio.Task | None = None
         self.running = False
 
-    async def start(self) -> None:
-        await start_with_retry(self.group, self._consumer.start)
+    async def start(self, deadline: float | None = None) -> None:
+        await start_with_retry(self.group, self._consumer.start, deadline=deadline)
         self._task = asyncio.create_task(self._run(), name=f"consumer-{self.group}")
         self.running = True
         log.info("consumer started", extra={"group": self.group, "topics": self._topics})

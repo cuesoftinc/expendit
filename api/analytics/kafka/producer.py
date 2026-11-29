@@ -26,8 +26,8 @@ class Producer:
             **connection_kwargs(settings),
         )
 
-    async def start(self) -> None:
-        await start_with_retry("producer", self._producer.start)
+    async def start(self, deadline: float | None = None) -> None:
+        await start_with_retry("producer", self._producer.start, deadline=deadline)
 
     async def stop(self) -> None:
         await self._producer.stop()

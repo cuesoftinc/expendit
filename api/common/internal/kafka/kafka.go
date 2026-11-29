@@ -290,6 +290,12 @@ func NewConsumer(cfg config.Kafka, group, topic string, handlers map[string]Hand
 
 func (c *Consumer) Running() bool { return c.running }
 
+// Ping reports whether a broker answers a metadata request.
+func (c *Consumer) Ping(ctx context.Context) error {
+	_, err := c.lag.Metadata(ctx, &kgo.MetadataRequest{Topics: []string{c.topic}})
+	return err
+}
+
 // CaughtUp reports whether the group has committed every message now on the
 // topic, across all partitions and whichever instance holds them. On
 // request-based CPU a consumer makes progress only while a request runs, so a
