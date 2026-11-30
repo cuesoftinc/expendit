@@ -37,6 +37,8 @@ const EXT_TO_TYPE: Record<string, ImportFileType> = {
 
 /** Failure-taxonomy copy (flows/import.md §3) — every code, distinct UX. */
 export const FAILURE_COPY: Record<string, string> = {
+  quota_exceeded:
+    "Today’s upload allowance is used up. Please try again later.",
   file_too_large: "Files must be 15 MB or smaller.",
   unsupported_type: "Upload a CSV, PDF, or receipt image.",
   no_transactions_found:
@@ -51,6 +53,20 @@ export const FAILURE_COPY: Record<string, string> = {
 export const failureMessage = (code: string | null): string =>
   (code && FAILURE_COPY[code]) ??
   "Something went wrong — nothing was imported.";
+
+function uploadFailureMessage(error: unknown): string {
+  if (!(error instanceof ApiError)) return "Upload failed — try again.";
+  if (error.code !== "quota_exceeded" || !error.retryAfter) {
+    return failureMessage(error.code);
+  }
+  const retryAfter = error.retryAfter.trim();
+  const retryAt = /^\d+$/.test(retryAfter)
+    ? Date.now() + Number(retryAfter) * 1000
+    : Date.parse(retryAfter);
+  const date = new Date(retryAt);
+  if (!Number.isFinite(date.getTime())) return failureMessage(error.code);
+  return `Today’s upload allowance is used up. Try again after ${date.toLocaleString()}.`;
+}
 
 export const ImportsView: React.FC = () => {
   const router = useRouter();
@@ -147,10 +163,7 @@ export const ImportsView: React.FC = () => {
           );
         })
         .catch((err: unknown) => {
-          const message =
-            err instanceof ApiError
-              ? failureMessage(err.code)
-              : "Upload failed — try again.";
+          const message = uploadFailureMessage(err);
           setUploads((prev) =>
             prev.map((item) =>
               item.id === id

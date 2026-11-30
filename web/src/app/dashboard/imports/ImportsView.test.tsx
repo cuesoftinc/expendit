@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { ApiError } from "@/models/repositories";
 import { ImportsView } from "./ImportsView";
 
 const upload = vi.fn();
@@ -22,6 +23,8 @@ vi.mock("@/controllers", () => ({
 }));
 
 describe("ImportsView empty state", () => {
+  afterEach(() => vi.restoreAllMocks());
+
   beforeEach(() => {
     upload.mockReset();
     activeOrgId = "org-1";
@@ -50,4 +53,47 @@ describe("ImportsView empty state", () => {
       screen.getByText("Select an organization before uploading a statement."),
     ).toBeTruthy();
   });
+  it.each(["3600", "Mon, 30 Nov 2026 13:00:00 GMT"])(
+    "shows the daily upload allowance and Retry-After time (%s) in the dropzone",
+    async (retryAfter) => {
+      const now = Date.parse("2026-11-30T12:00:00Z");
+      vi.spyOn(Date, "now").mockReturnValue(now);
+      upload.mockRejectedValue(
+        new ApiError(
+          429,
+          "quota_exceeded",
+          "Today's upload allowance is used up",
+          {},
+          retryAfter,
+        ),
+      );
+      render(<ImportsView />);
+      fireEvent.change(screen.getByLabelText("Upload files"), {
+        target: {
+          files: [new File(["a,b"], "june.csv", { type: "text/csv" })],
+        },
+      });
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        `Today’s upload allowance is used up. Try again after ${new Date("2026-11-30T13:00:00Z").toLocaleString()}.`,
+      );
+    },
+  );
+
+  it.each([null, "invalid"])(
+    "explains the quota without inventing a retry time when Retry-After is %s",
+    async (retryAfter) => {
+      upload.mockRejectedValue(
+        new ApiError(429, "quota_exceeded", "Quota", {}, retryAfter),
+      );
+      render(<ImportsView />);
+      fireEvent.change(screen.getByLabelText("Upload files"), {
+        target: {
+          files: [new File(["a,b"], "june.csv", { type: "text/csv" })],
+        },
+      });
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Today’s upload allowance is used up. Please try again later.",
+      );
+    },
+  );
 });
