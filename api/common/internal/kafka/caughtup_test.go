@@ -110,3 +110,14 @@ func TestWaitCaughtUpGivesUpAtTheBudget(t *testing.T) {
 		t.Fatalf("waited %s past a 50 ms budget", time.Since(start))
 	}
 }
+
+func TestPingReportsAnUnreachableBroker(t *testing.T) {
+	c := consumerOver(&fakeLag{err: errors.New("no route to host")})
+	if err := c.Ping(context.Background()); err == nil {
+		t.Fatal("an unreachable broker answered")
+	}
+	c = consumerOver(&fakeLag{first: map[int]int64{0: 0}, last: map[int]int64{0: 0}, committed: map[int]int64{}})
+	if err := c.Ping(context.Background()); err != nil {
+		t.Fatalf("a reachable broker failed: %v", err)
+	}
+}

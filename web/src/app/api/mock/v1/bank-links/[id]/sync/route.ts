@@ -59,6 +59,8 @@ export async function POST(request: Request, context: Context) {
     ai_summary: null,
     anomalies: [],
     warnings: [],
+    incomplete: false,
+    extraction: null,
     error_code: null,
     confirmed: false,
     created_at: mockNow().toISOString(),

@@ -9,7 +9,7 @@ flows/import.md §3 code; only infrastructure errors propagate.
 import logging
 from datetime import date, datetime
 
-from extract.ai.enhancer import AIEnhancer, TransactionInput
+from extract.ai.enhancer import AIEnhancer, PdfExtraction, TransactionInput
 from extract.anomaly import rules as anomaly_rules
 from extract.categorize.engine import FALLBACK, CategorizationEngine
 from extract.dedup.detector import DuplicateDetector, LedgerRow
@@ -52,6 +52,7 @@ class ImportPipeline:
     async def _process(self, msg: dict) -> dict:
         ai = self._ai if msg["ai_allowed"] else None
         warnings: list[str] = []
+        extraction: PdfExtraction | None = None
 
         if msg["source"] == "bank_sync":
             raw = [
@@ -69,7 +70,9 @@ class ImportPipeline:
             except ObjectMissing as exc:
                 # Deleted or expired from tmp/: retrying can't bring it back.
                 raise ImportFailed("processing_error") from exc
-            raw = await self._parse(msg["file_type"], msg.get("file_name", ""), data, ai, msg["ai_allowed"], warnings)
+            raw, extraction = await self._parse(
+                msg["file_type"], msg.get("file_name", ""), data, ai, msg["ai_allowed"], warnings
+            )
 
         if not raw:
             raise ImportFailed("no_transactions_found")
@@ -77,7 +80,7 @@ class ImportPipeline:
         reference = msg["reference"]
         detector = DuplicateDetector(
             [
-                LedgerRow(date.fromisoformat(r["txn_date"]), abs(r["amount"]), r["description"])
+                LedgerRow(date.fromisoformat(r["txn_date"]), abs(r["amount"]), r["description"], r["direction"])
                 for r in reference["ledger"]
             ]
         )
@@ -85,20 +88,21 @@ class ImportPipeline:
 
         rows: list[dict] = []
         for txn in raw:
-            rows.append(
-                {
-                    "txn_date": txn.date.date().isoformat(),
-                    "amount": round(abs(txn.amount), 2),
-                    "direction": txn.type,
-                    "description": txn.description,
-                    "category_name": engine.by_keywords(txn.description),
-                    "ai_categorized": False,
-                    "is_duplicate": detector.check(LedgerRow(txn.date.date(), abs(txn.amount), txn.description)),
-                }
-            )
+            row = {
+                "txn_date": txn.date.date().isoformat(),
+                "amount": round(abs(txn.amount), 2),
+                "direction": txn.type,
+                "description": txn.description,
+                "category_name": engine.by_keywords(txn.description),
+                "ai_categorized": False,
+                "is_duplicate": detector.check(LedgerRow(txn.date.date(), abs(txn.amount), txn.description, txn.type)),
+            }
+            if txn.source_part is not None:
+                row["source_part"] = txn.source_part
+            rows.append(row)
 
         if ai is not None:
-            await self._ai_categorize(ai, engine, rows)
+            await self._ai_categorize(ai, engine, rows, msg["job_id"])
 
         for row in rows:
             category_id, name = engine.resolve(row["category_name"], row["direction"])
@@ -125,6 +129,7 @@ class ImportPipeline:
             except Exception:  # noqa: BLE001 - the narrative is optional
                 log.warning("ai summary failed", extra={"job_id": msg["job_id"]})
 
+        completeness = _completeness(extraction)
         return {
             "status": "completed",
             "total_parsed": len(raw),
@@ -134,7 +139,7 @@ class ImportPipeline:
             "ai_summary": ai_summary,
             "anomalies": anomalies,
             "warnings": warnings,
-        }
+        } | completeness
 
     async def _parse(
         self,
@@ -144,9 +149,11 @@ class ImportPipeline:
         ai: AIEnhancer | None,
         ai_allowed: bool,
         warnings: list[str],
-    ) -> list[RawTransaction]:
+    ) -> tuple[list[RawTransaction], PdfExtraction | None]:
+        """The rows, plus the AI extraction they came from when the statement
+        was read in parts (so the result can say what was not read)."""
         if file_type in ("csv", "xlsx"):
-            return parse_csv(data)
+            return parse_csv(data), None
 
         if file_type == "pdf":
             if is_encrypted(data):
@@ -154,15 +161,28 @@ class ImportPipeline:
             if ai is None:
                 if not ai_allowed:
                     warnings.append("Parsed without AI (no ai_processing consent); accuracy may be reduced.")
-                return parse_pdf(data)
+                return parse_pdf(data), None
             text = extract_pdf_text(data)
-            txns: list[RawTransaction] = []
+            extraction = None
             if len(text) > 50:
                 try:
-                    txns = await ai.extract_transactions(trim_pdf_text(text, len(text)))
+                    extraction = await ai.extract_transactions(trim_pdf_text(text, len(text)))
                 except Exception:  # noqa: BLE001 - fall back to the regex parser
                     log.warning("ai pdf extraction failed; using regex parser")
-            return txns or parse_pdf(data)
+            if extraction is not None and extraction.transactions:
+                if extraction.chunks_failed:
+                    log.warning(
+                        "ai pdf extraction incomplete",
+                        extra={"chunks_failed": extraction.chunks_failed, "chunks_total": extraction.chunks_total},
+                    )
+                    warnings.append(
+                        f"{extraction.chunks_failed} of {extraction.chunks_total} parts of this statement could not be read; "
+                        "transactions are missing. Check the statement before importing."
+                    )
+                return extraction.transactions, extraction
+            if len(text) > 50:
+                warnings.append("AI could not read this statement; it was read with the basic parser and may be incomplete.")
+            return parse_pdf(data), None
 
         if file_type == "image":
             # common refuses image jobs without consent before a ticket exists;
@@ -172,19 +192,43 @@ class ImportPipeline:
             if ai is None:
                 raise ImportFailed("ai_unavailable")
             try:
-                return await ai.extract_transactions_from_image(data, image_mime_type(file_name, data))
+                return await ai.extract_transactions_from_image(data, image_mime_type(file_name, data)), None
             except Exception as exc:  # noqa: BLE001 - provider errors map to the taxonomy
                 raise ImportFailed("ai_unavailable") from exc
 
         raise ImportFailed("unsupported_type")
 
-    async def _ai_categorize(self, ai: AIEnhancer, engine: CategorizationEngine, rows: list[dict]) -> None:
+    async def _ai_categorize(self, ai: AIEnhancer, engine: CategorizationEngine, rows: list[dict], job_id: str) -> None:
         try:
+            unmatched = [r for r in rows if r["category_name"] == FALLBACK]
+            if not unmatched:
+                return
             names = sorted(set(engine.names("expense")) | set(engine.names("income")) | {FALLBACK})
-            inputs = [TransactionInput(description=r["description"], type=r["direction"]) for r in rows]
-            for row, category in zip(rows, await ai.batch_categorize(inputs, names), strict=False):
+            inputs = [TransactionInput(description=r["description"], type=r["direction"]) for r in unmatched]
+            for row, category in zip(unmatched, await ai.batch_categorize(inputs, names), strict=False):
                 if isinstance(category, str) and category.strip():
                     row["category_name"] = category.strip()
                     row["ai_categorized"] = True
+            log.info(
+                "ai categorization",
+                extra={
+                    "job_id": job_id,
+                    "rows": len(rows),
+                    "sent": len(unmatched),
+                    "categorized": sum(1 for r in unmatched if r["ai_categorized"]),
+                },
+            )
         except Exception:  # noqa: BLE001 - AI categorization is best-effort
             log.warning("ai categorization failed; keeping keyword categories")
+
+
+def _completeness(extraction: PdfExtraction | None) -> dict:
+    """What the result tells common about how much of the statement was read.
+    Only a statement read in parts reports it; a part that failed makes the
+    import incomplete, which common refuses to confirm as complete."""
+    if extraction is None:
+        return {}
+    extract: dict = {"parts_total": extraction.chunks_total, "parts_failed": extraction.chunks_failed}
+    if extraction.parts:
+        extract["parts"] = [{"index": p.index, "status": p.status} for p in extraction.parts]
+    return {"incomplete": extraction.chunks_failed > 0, "extraction": extract}

@@ -55,4 +55,48 @@ describe("StagedReviewHeader (design.md §8.2b, MI-3)", () => {
       "3 rows partially extracted",
     );
   });
+
+  it("an incomplete import cannot be imported until the missing rows are accepted", async () => {
+    const onCommit = vi.fn();
+    const onAcceptedChange = vi.fn();
+    const { rerender } = render(
+      <StagedReviewHeader
+        importCount={12}
+        duplicateCount={0}
+        onCommit={onCommit}
+        incomplete={{ accepted: false, onAcceptedChange }}
+      />,
+    );
+    const commit = screen.getByRole("button", { name: "Import 12 Anyway" });
+    expect(commit).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Import 12" })).toBeNull();
+    await userEvent.click(commit);
+    expect(onCommit).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      screen.getByRole("checkbox", {
+        name: "I understand transactions are missing",
+      }),
+    );
+    expect(onAcceptedChange).toHaveBeenCalledWith(true);
+
+    rerender(
+      <StagedReviewHeader
+        importCount={12}
+        duplicateCount={0}
+        onCommit={onCommit}
+        incomplete={{ accepted: true, onAcceptedChange }}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Import 12 Anyway" }),
+    );
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it("a complete import has no acceptance and imports directly", () => {
+    render(<StagedReviewHeader importCount={12} duplicateCount={0} />);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Import 12" })).toBeEnabled();
+  });
 });

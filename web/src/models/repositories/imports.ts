@@ -59,11 +59,18 @@ export const importsRepo = {
       options,
     ),
 
-  /** Atomic + idempotent (flows/import.md §2). */
-  confirm: (jobId: string, options?: RequestOptions) =>
+  /**
+   * Atomic + idempotent (flows/import.md §2). An incomplete import is
+   * refused (409 import_incomplete) unless the person accepts the missing
+   * rows.
+   */
+  confirm: (
+    jobId: string,
+    options?: RequestOptions & { acceptIncomplete?: boolean },
+  ) =>
     api.post<{ imported: number; discarded: number }>(
       `/import/${jobId}/confirm`,
-      undefined,
+      options?.acceptIncomplete ? { accept_incomplete: true } : undefined,
       options,
     ),
 

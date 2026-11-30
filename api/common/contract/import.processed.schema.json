@@ -31,7 +31,8 @@
           "category_id": { "$ref": "defs.schema.json#/$defs/id", "description": "Set when the category already exists." },
           "category_name": { "type": "string", "description": "Always set; common creates the category when category_id is absent." },
           "ai_categorized": { "type": "boolean" },
-          "is_duplicate": { "type": "boolean" }
+          "is_duplicate": { "type": "boolean" },
+          "source_part": { "type": "integer", "minimum": 1, "description": "1-based part of a statement read in parts that this row came from. Absent when the source has no parts." }
         }
       }
     },
@@ -48,6 +49,29 @@
     },
     "ai_summary": { "type": ["string", "null"] },
     "anomalies": { "type": "array", "items": { "$ref": "defs.schema.json#/$defs/anomaly" } },
-    "warnings": { "type": "array", "items": { "type": "string" } }
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "incomplete": { "type": "boolean", "description": "True when part of the statement could not be read. common refuses to confirm an incomplete import unless the person accepts it." },
+    "extraction": {
+      "type": "object",
+      "description": "Present when the statement was read in parts.",
+      "required": ["parts_total", "parts_failed"],
+      "additionalProperties": false,
+      "properties": {
+        "parts_total": { "type": "integer", "minimum": 1 },
+        "parts_failed": { "type": "integer", "minimum": 0 },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["index", "status"],
+            "additionalProperties": false,
+            "properties": {
+              "index": { "type": "integer", "minimum": 1 },
+              "status": { "enum": ["read", "failed"] }
+            }
+          }
+        }
+      }
+    }
   }
 }

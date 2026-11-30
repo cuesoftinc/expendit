@@ -6,6 +6,8 @@ import { ContractService } from '../contract/contract.service';
 import { StorageService } from '../storage/storage.service';
 import { ENVELOPE_VERSION, UPLOADS_TOPIC } from './topics';
 
+const KAFKA_RETRY_MS = 5_000;
+
 /**
  * Publishes validated envelopes (api/common/contract/envelope.schema.json) on
  * the CueLABS shared bus. Every product can read its lanes, so the payload
@@ -17,6 +19,8 @@ export class KafkaProducerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(KafkaProducerService.name);
   private readonly producer: Producer;
   private connected = false;
+  private stopped = false;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     @Inject(CONFIG) config: Config,
@@ -47,11 +51,14 @@ export class KafkaProducerService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit(): Promise<void> {
-    // Don't block startup on Kafka: /ready reports it, and send() connects.
-    this.connect().catch((error: Error) => this.logger.warn({ message: 'kafka not reachable yet', error: error.message }));
+    // Don't block startup on Kafka: /ready reports it, and the connect retries until it lands. A new instance on
+    // Direct VPC egress can have no outbound route for its first 40 to 55 s.
+    void this.connectWithRetry();
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.stopped = true;
+    clearTimeout(this.retryTimer);
     await this.producer.disconnect();
   }
 
@@ -80,6 +87,15 @@ export class KafkaProducerService implements OnModuleInit, OnModuleDestroy {
     this.contract.validateEnvelope(envelope);
     await this.connect();
     await this.producer.send({ topic: UPLOADS_TOPIC, acks: -1, messages: [{ key, value: JSON.stringify(envelope) }] });
+  }
+
+  private async connectWithRetry(): Promise<void> {
+    try {
+      await this.connect();
+    } catch (error) {
+      this.logger.warn({ message: 'kafka not reachable yet', error: (error as Error).message });
+      if (!this.stopped) this.retryTimer = setTimeout(() => void this.connectWithRetry(), KAFKA_RETRY_MS);
+    }
   }
 
   private async connect(): Promise<void> {

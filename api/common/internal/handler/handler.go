@@ -245,7 +245,13 @@ func (h *Handlers) GetImport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) ConfirmImport(w http.ResponseWriter, r *http.Request) {
-	res, err := h.Imports.Confirm(r.Context(), principal(r), r.PathValue("jobId"))
+	var in struct {
+		AcceptIncomplete bool `json:"accept_incomplete"`
+	}
+	if !decodeOptional(w, r, &in) {
+		return
+	}
+	res, err := h.Imports.Confirm(r.Context(), principal(r), r.PathValue("jobId"), in.AcceptIncomplete)
 	respond(w, r, http.StatusOK, res, err)
 }
 

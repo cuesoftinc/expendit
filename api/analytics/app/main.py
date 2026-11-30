@@ -23,6 +23,7 @@ from extract.mapping.pipeline import StatementPipeline
 from extract.pipeline import ImportPipeline
 from health import router as health_router
 from kafka import topics
+from kafka.client import START_SECONDS
 from kafka.consumer import Consumer
 from kafka.producer import Producer
 from storage import from_settings
@@ -119,9 +120,10 @@ async def lifespan(app: FastAPI):
             )
         )
 
-    await producer.start()
+    deadline = time.monotonic() + START_SECONDS
+    await producer.start(deadline)
     for consumer in consumers:
-        await consumer.start()
+        await consumer.start(deadline)
     app.state.consumers = consumers
     drain = settle.drain_all(consumers)
 

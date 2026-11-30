@@ -106,22 +106,17 @@ is sent if and only if its write committed.
 
 ## Run
 
-```sh
-cp .env.example .env      # then: go run ./cmd/ticketkey for the ticket key
-set -a; . ./.env; set +a
-go run ./cmd/server
-```
-
-From the repo root, `docker compose up common` runs it with Postgres,
+From the repo root, `make run-common` copies `.env.example` to `.env` when it is
+missing, loads it and starts the server; `make ticketkey` generates the ticket
+key. `docker compose up common` runs it with Postgres,
 Kafka, Redis and SeaweedFS.
 
 Use a **non-superuser** database role: superusers bypass row-level security.
 
 ## Test
 
-```sh
-go vet ./... && go test ./...
-```
+From the repo root: `make verify-common`; `make test-common-short` skips the
+Postgres integration test.
 
 `internal/service` has an integration test that runs the import and
 statement flows against a real Postgres as a non-superuser (so RLS is

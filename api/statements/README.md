@@ -59,20 +59,14 @@ src/upload/            the route, the ticket-first body reader, the hand-off
 
 ## Run
 
-```sh
-cp .env.example .env     # add UPLOAD_TICKET_PUBLIC_KEYS from api/common
-npm install
-npm run dev
-```
-
-From the repo root, `docker compose up statements` runs it with its
+From the repo root, `make run-statements` copies `.env.example` to `.env` when it
+is missing, installs the dependencies and starts the service; add
+`UPLOAD_TICKET_PUBLIC_KEYS` from api/common first. `docker compose up statements` runs it with its
 dependencies.
 
 ## Test
 
-```sh
-npm run typecheck && npm run lint && npm test
-```
+From the repo root: `make verify-statements` (typecheck, lint and tests).
 
 The end-to-end spec boots the real Nest app with fake storage and Kafka,
 signs tickets with a throwaway key, and validates every published message

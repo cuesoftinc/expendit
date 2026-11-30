@@ -1,8 +1,24 @@
 """aiokafka connection settings shared by the producer and consumers."""
 
+import asyncio
+import logging
+import time
+from collections.abc import Awaitable, Callable
+
+from aiokafka.errors import KafkaConnectionError
 from aiokafka.helpers import create_ssl_context
 
 from app.config import Settings
+
+log = logging.getLogger(__name__)
+
+# Seconds the first connections may keep failing before startup gives up. A new Cloud Run revision on Direct VPC egress
+# has no outbound route for its first 40 to 55 s, and the startup probe allows 240 s.
+START_SECONDS = 150.0
+
+# First wait between startup attempts; doubles up to START_PAUSE_MAX.
+START_PAUSE = 2.0
+START_PAUSE_MAX = 8.0
 
 
 def ssl_context(ca: str):
@@ -28,3 +44,26 @@ def connection_kwargs(settings: Settings) -> dict:
             ssl_context=ssl_context(settings.kafka_ssl_ca),
         )
     return kwargs
+
+
+async def start_with_retry(
+    name: str,
+    start: Callable[[], Awaitable[None]],
+    budget: float = START_SECONDS,
+    deadline: float | None = None,
+) -> None:
+    """Runs a client's start, retrying a failed connection with backoff until
+    budget seconds have passed, or until the time.monotonic value deadline when
+    clients share one; the last error then propagates."""
+    if deadline is None:
+        deadline = time.monotonic() + budget
+    pause = START_PAUSE
+    while True:
+        try:
+            return await start()
+        except (KafkaConnectionError, OSError, TimeoutError) as exc:
+            if time.monotonic() + pause >= deadline:
+                raise
+            log.warning("kafka not reachable at startup; retrying", extra={"client": name, "error": type(exc).__name__, "retry_in": pause})
+            await asyncio.sleep(pause)
+            pause = min(pause * 2, START_PAUSE_MAX)
