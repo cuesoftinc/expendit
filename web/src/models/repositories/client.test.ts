@@ -65,6 +65,32 @@ describe("api client (repositories' single network seam)", () => {
     expect(apiError.details).toEqual({ missing: ["tin"] });
   });
 
+  it("preserves Retry-After on a quota error", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "quota_exceeded",
+            message: "Allowance used up",
+            details: {},
+          },
+        }),
+        {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": "3600",
+          },
+        },
+      ),
+    );
+    await expect(api.post("/import")).rejects.toMatchObject({
+      status: 429,
+      code: "quota_exceeded",
+      retryAfter: "3600",
+    });
+  });
+
   it("returns undefined for 204 responses", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(null, { status: 204 }),
