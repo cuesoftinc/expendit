@@ -2,7 +2,7 @@
 # Run `make help` to list targets.
 .DEFAULT_GOAL := help
 
-DEPS         ?= postgres kafka kafka-init redis minio
+DEPS         ?= postgres kafka kafka-init redis seaweedfs
 KEY_ID       ?= $(shell date +%Y-%m)
 UVICORN_ARGS ?=
 .PHONY: help up down build rebuild logs ps restart clean mobile-goldens tf-init tf-plan tf-apply tf-destroy \
@@ -55,7 +55,7 @@ tf-apply: tf-init ## Deploy the helm chart to the kubeconfig cluster
 tf-destroy: ## Tear down the deployed release
 	terraform -chdir=deploy/terraform destroy
 
-deps-up: ## Start only the infrastructure (Postgres, Kafka, Redis, MinIO) detached from compose
+deps-up: ## Start only the infrastructure (Postgres, Kafka, Redis, SeaweedFS) detached from compose
 	docker compose up -d $(DEPS)
 
 api/%/.env:
