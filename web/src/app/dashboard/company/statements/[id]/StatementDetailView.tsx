@@ -54,6 +54,7 @@ export const StatementDetailView: React.FC = () => {
   const { activeOrgId } = useOrg();
   const statements = useStatementsController(activeOrgId);
   const reports = useReportsController(activeOrgId);
+  const { cancelConfirmation } = statements;
 
   const [addRow, setAddRow] = useState<{
     key: CanonicalKey | null;
@@ -63,6 +64,11 @@ export const StatementDetailView: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(
+    () => () => cancelConfirmation(),
+    [statementId, activeOrgId, cancelConfirmation],
+  );
 
   useEffect(() => {
     if (!activeOrgId || !statementId) return;
@@ -244,6 +250,7 @@ export const StatementDetailView: React.FC = () => {
       await statements.confirm(statement.id);
       setToast("Statement confirmed — ratios recomputed for the period.");
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       if (err instanceof ApiError) {
         setConfirmError(
           err.code === "mapping_identity_violation"
@@ -278,6 +285,14 @@ export const StatementDetailView: React.FC = () => {
           <Banner kind="warn">
             {unmappedCount} row{unmappedCount === 1 ? "" : "s"} unmapped —
             parked rows are excluded from ratios.
+          </Banner>
+        </div>
+      ) : null}
+
+      {statements.validationPendingId === statementId ? (
+        <div className="mb-3">
+          <Banner kind="info">
+            Checking your edits — confirmation will retry automatically.
           </Banner>
         </div>
       ) : null}

@@ -53,6 +53,8 @@ export interface MockDb {
   jobLinks: Record<string, string>;
   /** Real-clock ms a processing job/statement was created (lifecycle). */
   processingSince: Record<string, number>;
+  /** Real-clock deadline for validation after a mapping edit. */
+  statementValidationUntil: Record<string, number>;
   /** Upload tickets issued but not yet used (create-then-upload, system-design.md §6.1). */
   uploadTickets: Record<string, PendingUpload>;
   seq: number;

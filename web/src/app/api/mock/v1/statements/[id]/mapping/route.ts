@@ -235,6 +235,9 @@ export async function PATCH(request: Request, context: Context) {
     });
   }
 
+  db.statementValidationUntil ??= {};
+  db.statementValidationUntil[id] = Date.now() + 1200;
+
   const lineItems = db.lineItems.filter(
     (item) => item.statement_id === statement.id,
   );

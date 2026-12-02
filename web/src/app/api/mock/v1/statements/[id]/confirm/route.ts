@@ -33,6 +33,11 @@ export async function POST(request: Request, context: Context) {
     );
   }
 
+  if (Date.now() < (db.statementValidationUntil?.[id] ?? 0)) {
+    return fail(409, "validation_pending", "Checking your latest edits");
+  }
+  if (db.statementValidationUntil) delete db.statementValidationUntil[id];
+
   // Derivations first (derived keys compute when absent; cross-check when
   // present) so the identity check sees the complete statement.
   const warnings = runDerivations(statement);
