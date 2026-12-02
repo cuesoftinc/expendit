@@ -12,7 +12,26 @@ import type {
   ManualStatementEntry,
   StatementKind,
 } from "@/models";
-import { statementsRepo, type MappingPatch } from "@/models/repositories";
+import {
+  ApiError,
+  statementsRepo,
+  type MappingPatch,
+} from "@/models/repositories";
+
+function waitForValidation(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, 2000);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+  });
+}
 
 export const useStatementsController = (orgId?: string) => {
   const [statements, setStatements] = useState<FinStatement[]>([]);
@@ -22,6 +41,14 @@ export const useStatementsController = (orgId?: string) => {
   const [lineItems, setLineItems] = useState<LineItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [validationPendingId, setValidationPendingId] = useState<string | null>(
+    null,
+  );
+  const confirmation = useRef<AbortController | null>(null);
+  const cancelConfirmation = useCallback(
+    () => confirmation.current?.abort(),
+    [],
+  );
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refresh = useCallback(async () => {
@@ -44,8 +71,9 @@ export const useStatementsController = (orgId?: string) => {
     if (orgId) queueMicrotask(() => void refresh());
     return () => {
       if (pollTimer.current) clearTimeout(pollTimer.current);
+      cancelConfirmation();
     };
-  }, [orgId, refresh]);
+  }, [orgId, refresh, cancelConfirmation]);
 
   const openMapping = useCallback(
     async (statementId: string) => {
@@ -111,14 +139,48 @@ export const useStatementsController = (orgId?: string) => {
 
   const confirm = useCallback(
     async (statementId: string) => {
-      const statement = await statementsRepo.confirm(statementId, { orgId });
-      await refresh();
-      // Re-read the mapping: confirm runs derivations server-side, so the
-      // statement view needs the derived rows (line-items.md §4).
-      const detail = await statementsRepo.mapping(statementId, { orgId });
-      setActiveStatement(detail.statement);
-      setLineItems(detail.line_items);
-      return statement;
+      confirmation.current?.abort();
+      const controller = new AbortController();
+      confirmation.current = controller;
+      setValidationPendingId(null);
+      try {
+        let statement: FinStatement;
+        while (true) {
+          controller.signal.throwIfAborted();
+          try {
+            statement = await statementsRepo.confirm(statementId, {
+              orgId,
+              signal: controller.signal,
+            });
+            break;
+          } catch (error) {
+            if (
+              !(error instanceof ApiError) ||
+              error.status !== 409 ||
+              error.code !== "validation_pending"
+            ) {
+              throw error;
+            }
+            setValidationPendingId(statementId);
+            await waitForValidation(controller.signal);
+          }
+        }
+        controller.signal.throwIfAborted();
+        await refresh();
+        const detail = await statementsRepo.mapping(statementId, {
+          orgId,
+          signal: controller.signal,
+        });
+        controller.signal.throwIfAborted();
+        setActiveStatement(detail.statement);
+        setLineItems(detail.line_items);
+        return statement;
+      } finally {
+        if (confirmation.current === controller) {
+          setValidationPendingId(null);
+          confirmation.current = null;
+        }
+      }
     },
     [orgId, refresh],
   );
@@ -136,5 +198,7 @@ export const useStatementsController = (orgId?: string) => {
     enterManually,
     patchMapping,
     confirm,
+    validationPendingId,
+    cancelConfirmation,
   };
 };

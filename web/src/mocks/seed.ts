@@ -2970,6 +2970,7 @@ export const buildSeed = (): MockDb => ({
     "job-sync-access-jul08": "link-access",
   },
   processingSince: {},
+  statementValidationUntil: {},
   uploadTickets: {},
   seq: 1000,
 });
