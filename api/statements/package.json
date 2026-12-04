@@ -16,9 +16,9 @@
   },
   "dependencies": {
     "@google-cloud/storage": "^9.0.0",
-    "@nestjs/common": "^11.2.11",
-    "@nestjs/core": "^11.2.11",
-    "@nestjs/platform-express": "^11.2.11",
+    "@nestjs/common": "^11.2.12",
+    "@nestjs/core": "^11.2.12",
+    "@nestjs/platform-express": "^11.2.12",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "kafkajs": "^2.2.4",
@@ -26,11 +26,11 @@
     "multer": "^2.5.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@eslint/js": "^10",
-    "@nestjs/testing": "^11.2.11",
+    "@nestjs/testing": "^11.2.12",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
     "@types/multer": "^2.3.0",
