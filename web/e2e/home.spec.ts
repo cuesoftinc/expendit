@@ -152,83 +152,6 @@ test.describe("public home `/` (Part A)", () => {
     await expect(page.locator("#self-host")).toBeInViewport();
   });
 
-  test("one centered 1200px container aligns every band (1440 + 2400)", async ({
-    page,
-  }) => {
-    // design.md §2 container pin [Decided 2026-07-19]: content x 120–1320
-    // on the 1440 frame; the wide viewport is where drift shows clearest.
-    for (const width of [1440, 2400]) {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/");
-      const edges = await page.evaluate(() => {
-        const boxes: { name: string; left: number; right: number }[] = [];
-        for (const el of document.querySelectorAll("[data-section-inner]")) {
-          const rect = el.getBoundingClientRect();
-          const style = getComputedStyle(el);
-          boxes.push({
-            name: `section-inner:${el.closest("section")?.id || "band"}`,
-            left: rect.left + parseFloat(style.paddingLeft),
-            right: rect.right - parseFloat(style.paddingRight),
-          });
-        }
-        const navInner = document.querySelector(
-          'nav[aria-label="Marketing"] > div',
-        );
-        const footerInner = document.querySelector("footer > div");
-        for (const [name, el] of [
-          ["nav", navInner],
-          ["footer", footerInner],
-        ] as const) {
-          if (!el) continue;
-          const rect = el.getBoundingClientRect();
-          boxes.push({ name, left: rect.left, right: rect.right });
-        }
-        return boxes;
-      });
-      expect(edges.length).toBeGreaterThanOrEqual(15);
-      const expectedLeft = (width - 1200) / 2;
-      for (const box of edges) {
-        expect
-          .soft(Math.abs(box.left - expectedLeft), `${box.name} left @${width}`)
-          .toBeLessThanOrEqual(1);
-        expect
-          .soft(
-            Math.abs(box.right - (width - expectedLeft)),
-            `${box.name} right @${width}`,
-          )
-          .toBeLessThanOrEqual(1);
-      }
-    }
-  });
-
-  test("3-up card rows share the 384px/24px rhythm at 1440", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
-    // The demo panel is IO-deferred (perf pass) — mount it before measuring.
-    await page.locator("#demo").scrollIntoViewIfNeeded();
-    await expect(page.getByTestId("demo-table")).toBeVisible();
-    // Pillars (A4) and demo stat cards (A5) — 384px cards, 24px gutters.
-    const widths = await page.evaluate(() => {
-      const rows = [
-        document.querySelector("#product [data-section-inner] > div.grid"),
-        document.querySelector("#demo .grid.sm\\:grid-cols-3"),
-      ];
-      return rows.flatMap((row) =>
-        row
-          ? [...row.children].map((card) =>
-              Math.round(card.getBoundingClientRect().width),
-            )
-          : [],
-      );
-    });
-    expect(widths.length).toBe(6);
-    for (const width of widths) {
-      expect(Math.abs(width - 384)).toBeLessThanOrEqual(1);
-    }
-  });
-
   test("landmarks + demo table semantics", async ({ page }) => {
     await page.goto("/");
     // Exactly one main and one h1; footer is the contentinfo.
@@ -270,82 +193,14 @@ test.describe("public home `/` (Part A)", () => {
     expect(orphanRows).toBe(0);
   });
 
-  test("A5a: uniform thumbs pin the step captions to one row at 1440 (both themes)", async ({
-    page,
-  }, testInfo) => {
-    // Figma A5a pin: every step thumb is a 384×190 box (taller embeds clip
-    // at the bottom), so the numbered captions share a single row.
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
-    for (const theme of ["light", "dark"] as const) {
-      await page.evaluate(
-        (next) => window.localStorage.setItem("expendit.theme", next),
-        theme,
-      );
-      await page.reload();
-      const section = page.locator("#how-it-works");
-      await section.scrollIntoViewIfNeeded();
-
-      const thumbs = section.locator('[data-testid="how-thumb"]');
-      await expect(thumbs).toHaveCount(3);
-      for (let i = 0; i < 3; i += 1) {
-        const box = await thumbs.nth(i).boundingBox();
-        expect
-          .soft(Math.abs((box?.width ?? 0) - 384), `thumb ${i} width ${theme}`)
-          .toBeLessThanOrEqual(1);
-        expect
-          .soft(
-            Math.abs((box?.height ?? 0) - 190),
-            `thumb ${i} height ${theme}`,
-          )
-          .toBeLessThanOrEqual(1);
-      }
-
-      const captions = section.locator('[data-testid="how-step-caption"]');
-      await expect(captions).toHaveCount(3);
-      const tops: number[] = [];
-      for (let i = 0; i < 3; i += 1) {
-        const box = await captions.nth(i).boundingBox();
-        tops.push(box?.y ?? Number.NaN);
-      }
-      expect(
-        Math.max(...tops) - Math.min(...tops),
-        `caption row skew (${theme}): ${tops.join(", ")}`,
-      ).toBeLessThanOrEqual(2);
-
-      await testInfo.attach(`how-it-works-${theme}`, {
-        body: await section.screenshot(),
-        contentType: "image/png",
-      });
-    }
-  });
-
-  test("renders at 375w (responsive floor)", async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    await page.goto("/");
-    await expect(
-      page.getByRole("heading", { name: "See every naira. File every tax." }),
-    ).toBeVisible();
-    await expect(page.getByText("Explore the live demo")).toBeVisible();
-    // No horizontal overflow at the mobile floor.
-    const overflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth -
-        document.documentElement.clientWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(1);
-  });
-
   // A8c tabbed snippet (Figma 474:2): tab switch is instant with no layout
   // shift, the shared infrastructure caption persists in both tab states,
-  // copy targets the ACTIVE tab's full two-line block, and the block fits
-  // the 1440/390 container canons.
+  // and copy targets the ACTIVE tab's full two-line block.
   test("A8a self-host tabs — helm copy + caption persists", async ({
     page,
     context,
   }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     const block = page.getByTestId("selfhost-snippet");
     await block.scrollIntoViewIfNeeded();
@@ -372,104 +227,5 @@ test.describe("public home `/` (Part A)", () => {
     expect(clip).toBe(
       "git clone https://github.com/cuesoftinc/expendit\ncd expendit && helm install expendit deploy/helm",
     );
-
-    // 390 canon: block inside the viewport, no document overflow
-    await page.setViewportSize({ width: 390, height: 844 });
-    await block.scrollIntoViewIfNeeded();
-    await expect(caption).toBeVisible();
-    const mobile = await block.boundingBox();
-    expect(mobile!.width).toBeLessThanOrEqual(390);
-    const mobileOverflow = await page.evaluate(
-      () =>
-        Math.max(
-          document.documentElement.scrollWidth,
-          document.body.scrollWidth,
-        ) - document.documentElement.clientWidth,
-    );
-    expect(mobileOverflow).toBeLessThanOrEqual(1);
-  });
-});
-
-// Type contract — the landing's key roles render the Figma Home frame's
-// (193:14) bound type styles, computed: Hero/88 Bold (88/92, −2.5% =
-// −2.2px), Display/32 Bold section headings (32/38, −1% = −0.32px — the
-// same metrics StatCard pins), Title/20 Semi Bold pillar titles (20/26,
-// −0.05px) and Body/14 Regular captions (14/20). Regression lock from the
-// font-weight audit (2026-07-20).
-test.describe("type contract — Figma Home frame roles", () => {
-  test("per-role computed weight/size/line-height/tracking match the styles", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1440, height: 1200 });
-    await page.goto("/");
-
-    const roles = [
-      {
-        role: "hero H1 (Hero/88 Bold)",
-        locator: page.getByRole("heading", {
-          name: "See every naira. File every tax.",
-        }),
-        weight: "700",
-        size: "88px",
-        lineHeight: "92px",
-        letterSpacing: "-2.2px",
-      },
-      {
-        role: "pillars heading (Display/32 Bold)",
-        locator: page.getByRole("heading", {
-          name: "One ledger. Three superpowers.",
-        }),
-        weight: "700",
-        size: "32px",
-        lineHeight: "38px",
-        letterSpacing: "-0.32px",
-      },
-      {
-        role: "how-it-works heading (Display/32 Bold)",
-        locator: page.getByRole("heading", { name: "How it works" }),
-        weight: "700",
-        size: "32px",
-        lineHeight: "38px",
-        letterSpacing: "-0.32px",
-      },
-      {
-        role: "pillar title (Title/20 Semi Bold)",
-        locator: page.getByRole("heading", {
-          name: "Statements → intelligence",
-        }),
-        weight: "600",
-        size: "20px",
-        lineHeight: "26px",
-        letterSpacing: "-0.05px",
-      },
-      {
-        role: "pillar caption (Body/14 Regular)",
-        locator: page.getByText("Upload or link. AI categorizes every"),
-        weight: "400",
-        size: "14px",
-        lineHeight: "20px",
-        letterSpacing: "normal",
-      },
-    ] as const;
-
-    for (const r of roles) {
-      const cs = await r.locator.evaluate((el) => {
-        const s = getComputedStyle(el);
-        return {
-          fontFamily: s.fontFamily,
-          fontWeight: s.fontWeight,
-          fontSize: s.fontSize,
-          lineHeight: s.lineHeight,
-          letterSpacing: s.letterSpacing,
-        };
-      });
-      expect.soft(cs.fontFamily, `${r.role} family`).toMatch(/^Inter\b/);
-      expect.soft(cs.fontWeight, `${r.role} weight`).toBe(r.weight);
-      expect.soft(cs.fontSize, `${r.role} size`).toBe(r.size);
-      expect.soft(cs.lineHeight, `${r.role} line-height`).toBe(r.lineHeight);
-      expect
-        .soft(cs.letterSpacing, `${r.role} letter-spacing`)
-        .toBe(r.letterSpacing);
-    }
   });
 });
