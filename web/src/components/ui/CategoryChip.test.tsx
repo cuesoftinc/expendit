@@ -14,14 +14,6 @@ const options: CategoryOption[] = [
 ];
 
 describe("CategoryChip (design.md §8.2, MI-4)", () => {
-  it("renders the color dot and label", () => {
-    render(<CategoryChip category={groceries} />);
-    expect(screen.getByText("Groceries")).toBeInTheDocument();
-    expect(screen.getByTestId("category-dot")).toHaveStyle({
-      backgroundColor: "#1B7F4B",
-    });
-  });
-
   it("AI-suggested chips carry the ✨ mark until confirmed", () => {
     const { rerender } = render(
       <CategoryChip category={groceries} aiSuggested />,

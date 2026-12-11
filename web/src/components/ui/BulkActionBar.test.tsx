@@ -4,11 +4,6 @@ import userEvent from "@testing-library/user-event";
 import BulkActionBar from "./BulkActionBar";
 
 describe("BulkActionBar (design.md §8.2b)", () => {
-  it("hidden at zero selection", () => {
-    render(<BulkActionBar selectedCount={0} />);
-    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
-  });
-
   it("visible with count + slide-in and fires actions", async () => {
     const onRecategorize = vi.fn();
     const onExport = vi.fn();

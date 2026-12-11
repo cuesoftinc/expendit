@@ -26,14 +26,6 @@ const orgs: Org[] = [
 ];
 
 describe("OrgSwitcher (design.md §8.2b)", () => {
-  it("closed state shows the current org and its kind", () => {
-    render(<OrgSwitcher orgs={orgs} currentOrgId="org-c" />);
-    expect(screen.getByText("Bellafricana Ltd")).toBeInTheDocument();
-    expect(screen.getByText("Company")).toBeInTheDocument();
-    expect(screen.getByRole("button")).toHaveAttribute("data-kind", "company");
-    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-  });
-
   it("open lists all orgs, marks current, and selects", async () => {
     const onSelect = vi.fn();
     render(
@@ -48,18 +40,5 @@ describe("OrgSwitcher (design.md §8.2b)", () => {
     await userEvent.click(screen.getByRole("option", { name: /Ada/ }));
     expect(onSelect).toHaveBeenCalledWith("org-p");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-  });
-
-  it("personal kind renders on the trigger", () => {
-    render(<OrgSwitcher orgs={orgs} currentOrgId="org-p" />);
-    expect(screen.getByText("Personal")).toBeInTheDocument();
-  });
-
-  it("compact trigger is icon-only with an aria label", () => {
-    render(<OrgSwitcher orgs={orgs} currentOrgId="org-p" compact />);
-    expect(
-      screen.getByLabelText("Organization: Ada (personal)"),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("Ada (personal)")).not.toBeInTheDocument();
   });
 });

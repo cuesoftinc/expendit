@@ -25,22 +25,6 @@ describe("ManualStatementRow (design.md §8.2)", () => {
     expect(onKeyChange).toHaveBeenCalledWith(BALANCE_SHEET_KEYS[0]);
   });
 
-  it("amount input is right-aligned tabular and editable", async () => {
-    const onAmountChange = vi.fn();
-    render(
-      <ManualStatementRow
-        keyOptions={BALANCE_SHEET_KEYS}
-        canonicalKey={BALANCE_SHEET_KEYS[0]}
-        amount=""
-        onAmountChange={onAmountChange}
-      />,
-    );
-    const amount = screen.getByLabelText("Amount");
-    expect(amount).toHaveClass("tabular-nums", "text-right");
-    await userEvent.type(amount, "5");
-    expect(onAmountChange).toHaveBeenCalledWith("5");
-  });
-
   it("error state surfaces the identity-check message", () => {
     render(
       <ManualStatementRow

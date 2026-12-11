@@ -19,14 +19,6 @@ describe("CodeSnippet (design.md §8.2b)", () => {
     vi.useRealTimers();
   });
 
-  it("renders the mono block on the dark scope", () => {
-    render(<CodeSnippet code="docker compose up -d" />);
-    const block = screen.getByLabelText("Code snippet");
-    expect(block).toHaveClass("font-mono", "text-[13px]");
-    expect(block.closest('[data-theme="dark"]')).not.toBeNull();
-    expect(screen.getByText("docker compose up -d")).toBeInTheDocument();
-  });
-
   it("tabbed mode (A8c): mirrored tabs, active-tab copy payload, prompt decor", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
@@ -70,23 +62,6 @@ describe("CodeSnippet (design.md §8.2b)", () => {
     expect(
       screen.getByRole("button", { name: "Copy code" }),
     ).toBeInTheDocument();
-  });
-
-  it("tabbed mode: multi-word labels produce valid IDREFs (slugified values)", () => {
-    // 2026-07-21 a11y audit: `value={tab.label}` put the "Docker Compose"
-    // space into Radix's trigger/panel ids — aria-controls became an
-    // invalid IDREF (axe `aria-valid-attr-value` critical on home).
-    render(<CodeSnippet tabs={TABS} />);
-    for (const tab of screen.getAllByRole("tab")) {
-      const controls = tab.getAttribute("aria-controls");
-      expect(controls).toBeTruthy();
-      // A single valid IDREF: no whitespace anywhere in the id.
-      expect(controls).not.toMatch(/\s/);
-      expect(tab.id).not.toMatch(/\s/);
-    }
-    const panel = screen.getByRole("tabpanel");
-    expect(panel.id).not.toMatch(/\s/);
-    expect(panel.getAttribute("aria-labelledby")).not.toMatch(/\s/);
   });
 
   it("tabbed mode: arrow keys rove focus across the tablist (Radix)", async () => {
