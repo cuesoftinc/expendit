@@ -48,5 +48,9 @@
     "roots": ["<rootDir>/src"],
     "transform": { "^.+\\.ts$": "ts-jest" },
     "moduleFileExtensions": ["ts", "js", "json"]
+  },
+  "overrides": {
+    "minimatch": "^11.0.12",
+    "glob": "^14.0.6"
   }
 }
