@@ -46,15 +46,11 @@
   "jest": {
     "testEnvironment": "node",
     "roots": ["<rootDir>/src"],
-    "transform": { "^.+\\.(ts|js)$": ["ts-jest", { "tsconfig": { "allowJs": true } }] },
-    "moduleNameMapper": { "^stream-json/(.*)$": "<rootDir>/node_modules/stream-json/src/$1" },
-    "transformIgnorePatterns": ["/node_modules/(?!(decode-uri-component|stream-json|stream-chain)/)"],
+    "transform": { "^.+\\.ts$": "ts-jest" },
     "moduleFileExtensions": ["ts", "js", "json"]
   },
   "overrides": {
     "minimatch": "^11.0.12",
-    "glob": "^14.0.6",
-    "decode-uri-component": "^0.5.1",
-    "stream-json": "^3.9.0"
+    "glob": "^14.0.6"
   }
 }
