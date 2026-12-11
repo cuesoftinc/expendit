@@ -2,20 +2,20 @@
 # the Kafka JSON Schemas from api/common/contract:
 #   docker build -f api/statements/Dockerfile .
 # ---- deps ----
-FROM node:24-slim AS deps
+FROM mirror.gcr.io/library/node:24-slim AS deps
 WORKDIR /app
 COPY api/statements/package*.json ./
 RUN npm ci
 
 # ---- builder ----
-FROM node:24-slim AS builder
+FROM mirror.gcr.io/library/node:24-slim AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY api/statements/ ./
 RUN npm run build
 
 # ---- runtime ----
-FROM node:24-slim AS runner
+FROM mirror.gcr.io/library/node:24-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production CONTRACT_DIR=/app/contract
 COPY api/statements/package*.json ./
