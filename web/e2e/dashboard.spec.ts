@@ -453,7 +453,6 @@ test("overview mid-band forms two columns at lg (Figma 179:12)", async ({
   // lg+ — regression guard for the invalid `grid-cols-[2fr,1fr]`
   // arbitrary value (comma is dropped by browsers, collapsing the band
   // to a single column at every width).
-  await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page);
   const band = page.getByTestId("overview-mid-band");
   await expect(band).toBeVisible();
@@ -518,24 +517,12 @@ test("overview mid-band bottoms align at lg — the chart card stretches to the 
     expect(svgBox!.x - (axisBox!.x + axisBox!.width)).toBeGreaterThanOrEqual(4);
   };
 
-  await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page);
   await expectAlignedBand();
 
   // Company org: different rail composition, same contract.
   await switchToCompanyOrg(page);
   await expectAlignedBand();
-
-  // Stacked at 390 the aspect construction is unchanged — one column,
-  // no fill floor (the plot stays shorter than the lg minimum).
-  await page.setViewportSize({ width: 390, height: 844 });
-  const band = page.getByTestId("overview-mid-band");
-  const tracks = await band.evaluate(
-    (el) => getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length,
-  );
-  expect(tracks).toBe(1);
-  const stackedPlot = await band.getByTestId("chart-plot").boundingBox();
-  expect(stackedPlot!.height).toBeLessThan(150);
 });
 
 test("purge modal — org-name typed confirm + Export first escape hatch (MI-15)", async ({

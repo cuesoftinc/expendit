@@ -75,11 +75,7 @@
   with viewport-fixed anchoring (`src/lib/use-anchored-layer.ts`) so the
   scroll container never clips their menus. The marketing nav below md
   keeps the Try Cloud CTA beside the hamburger; the panel carries the 4
-  links + ThemeToggle + Sign in [Revised 2026-07-19]. A Playwright sweep
-  (`e2e/mobile-responsive.spec.ts`)
-  asserts per route at 390 + 768: document fits the viewport, `<main>`
-  never side-scrolls, and any element past the viewport sits inside a
-  contained scroll container.
+  links + ThemeToggle + Sign in [Revised 2026-07-19].
 - **Process**: stages W0 → W3 (§2), PR per stage; conventional commits; QA
   loops evaluate the implementation against the Figma file (tokens,
   geometry, states, interactions) before a stage closes; docs updated with every deviation.
@@ -228,8 +224,7 @@ usability/accuracy/interaction pass over the W0–W3 app. Fixes of record:
 - **Mobile nav canon (follow-up):** below `md` the four nav
   text links collapse into a hamburger disclosure (`aria-expanded`) whose
   panel carries the same links + ThemeToggle + Sign in — never
-  display-none with no fallback; the 390w Playwright test walks every
-  canonical destination through the menu.
+  display-none with no fallback.
 - **Review-canon mock sweep:** (a) query/parse seams reject malformed
   input per their documented grammar, the transactions list 422s bad
   dates/amounts/enums/limits and unknown cursors (an `amount_min=abc`
@@ -333,8 +328,7 @@ cycle order) over the same store (`useThemeController` delegates to the
 provider). The Scalar embed
 follows `resolvedTheme` (X-2 note above). Unit tests pin the storage
 convention, live system tracking, the cycle order and the storage-
-blocked fallbacks; e2e pins the cycle, an emulated OS flip in system
-mode and reload persistence.
+blocked fallbacks.
 
 **Figma-convergence as-built notes (2026-07-20, code lane of the
 adjudicated audit ledger):**
@@ -391,8 +385,7 @@ adjudicated audit ledger):**
 are pinned to the frame's 384×190 box (`aspect-[384/190]` + overflow
 clip — the taller B3b/B1/B7 embeds crop at the bottom exactly as the
 A5a thumbs do), so the numbered captions sit on one aligned row at
-desktop; the home e2e asserts the caption row stays level (±2px) at
-1440 in both themes.
+desktop.
 
 Screen-state parity **[Specified 2026-07-18, carried from design.md §8.1]**:
 every data-driven screen ships default, empty, and loading states — the
@@ -444,8 +437,8 @@ counts the classic scrollbar the panel used to sit flush under), and
 right-anchored triggers stay right-anchored (the Overview header).
 `e2e/date-picker.spec.ts` pins the Overview pick-a-month flow, value
 applied + category query refires, plus typed sync, the in-viewport
-boundingBox and unchanged document scrollHeight at 1440×900, 1440×700
-and 390; `floating-layers.spec.ts` unchanged. Presets stay the as-built
+boundingBox and unchanged document scrollHeight at the desktop viewport;
+`floating-layers.spec.ts` unchanged. Presets stay the as-built
 chips row (the master's range preset rail is a design-lane follow-up).
 
 **Floating layers in modals + B1 band balance as-built (2026-07-20,
@@ -488,7 +481,7 @@ never shifts layout. The section eyebrow reads method-neutral "self-host".
 Unit: `CodeSnippet.test.tsx` tabbed cases
 (tab state, per-tab copy payload, Radix roving focus, copied-morph
 reset); e2e: `home.spec.ts` pins helm-tab copy → the clipboard payload,
-caption persistence and the 1440/390 container fit.
+and caption persistence.
 
 **Categories Archive tab as-built (2026-07-21, ratified, resolves the
 deferred Archive proposal).** The archive surface ships on the category
@@ -511,8 +504,7 @@ target (`422 merge_target_archived`). Seed: "Conferences & travel" +
 Unit: `use-categories.test.ts`, `CategoriesArchiveView.test.tsx`, and a
 RouteTabs nested-href case; e2e:
 `categories-archive.spec.ts` (archive → Archive tab → unarchive →
-delete-cleanup, plus the deep-link) and the 390 sweep gains the archive
-route.
+delete-cleanup, plus the deep-link).
 
 **A11y blockers as-built (2026-07-21 audit).** Two component contracts
 hardened at the shared layer:
@@ -746,7 +738,7 @@ boot looks like the designs:
 | ----------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Unit        | Vitest + Testing Library                      | every `components/ui/*` module (variant axes, states, both themes, reduced-motion fallbacks — count-ups render final values, gauges jump-cut, design.md §5); model/repository parsing incl. error-envelope handling; controller hooks                                                                                                                                                                                                                                                                                                                                                                       |
 | Integration | Vitest                                        | mock handlers (envelope, pagination, enum taxonomies, 202-job lifecycles, mapping state machine, flows/statement-mapping.md §4, and BANK_LINK transitions, data-model.md §6.2); controller ↔ mock-server flows (optimistic MI-11 inspector saves roll back on scripted failures)                                                                                                                                                                                                                                                                                                                            |
-| E2E         | Playwright, TEST_MODE against the mock server | the design.md §8.4 prototype journeys: **Core journey, sign in** (`/signin` → B0 → AI-consent → B1 → the navigation mesh + drill-ins: import review MI-2/3, bank-link stepper MI-9, statement mapping, ratio traces, filing wizard MI-10, rights MI-15) and **Marketing site** (Part A scroll + CTA handoff into `/signin`); plus the keyboard-first path, ⌘K palette (MI-1) and table keyboard nav (↑↓/enter/`e`, design.md §5) asserted explicitly (design principle 3); plus the §1 mobile-responsiveness sweep (390 + 768 across home and every dashboard route) and the floating-layer viewport clamps |
+| E2E         | Playwright, TEST_MODE against the mock server | the design.md §8.4 prototype journeys: **Core journey, sign in** (`/signin` → B0 → AI-consent → B1 → the navigation mesh + drill-ins: import review MI-2/3, bank-link stepper MI-9, statement mapping, ratio traces, filing wizard MI-10, rights MI-15) and **Marketing site** (Part A scroll + CTA handoff into `/signin`); plus the keyboard-first path, ⌘K palette (MI-1) and table keyboard nav (↑↓/enter/`e`, design.md §5) asserted explicitly (design principle 3); plus the floating-layer viewport clamps |
 | CI          | build-and-test workflow                       | lint + typecheck + Vitest + Playwright on every PR; X-6: CI itself never deploys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 The §8.4 rule that empty/loading/QA frames stay out of the prototype maps

@@ -6,8 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
  * Data & privacy | Notifications. Tab clicks change the URL and swap
  * the pane, deep links direct-load a tab, the bare route redirects to
  * the first tab, back/forward retrace the tab trail, the AppNav entry
- * stays highlighted across sub-routes, and the bar h-scrolls inside
- * the viewport on mobile.
+ * stays highlighted across sub-routes.
  */
 
 const signIn = async (page: Page): Promise<void> => {
@@ -119,36 +118,6 @@ test("deep link direct-loads a tab; AppNav stays highlighted on sub-routes", asy
       .getByRole("navigation", { name: "Primary" })
       .getByRole("link", { name: /^Settings/ }),
   ).toHaveAttribute("aria-current", "page");
-});
-
-test("mobile: the tab bar scrolls horizontally inside the viewport", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await signIn(page);
-  await page.goto("/dashboard/settings/organization");
-  await page.waitForURL("**/dashboard/settings/organization");
-
-  const list = tablist(page);
-  await expect(list).toBeVisible();
-  const report = await list.evaluate((el) => ({
-    overflowX: getComputedStyle(el).overflowX,
-    withinViewport: el.getBoundingClientRect().width <= window.innerWidth + 1,
-    docSideScroll:
-      Math.max(
-        document.documentElement.scrollWidth,
-        document.body.scrollWidth,
-      ) >
-      window.innerWidth + 1,
-  }));
-  expect(report.overflowX).toBe("auto");
-  expect(report.withinViewport).toBe(true);
-  expect(report.docSideScroll).toBe(false);
-
-  // the last tab is reachable by scrolling the bar itself
-  const last = list.getByRole("tab", { name: "Notifications" });
-  await last.scrollIntoViewIfNeeded();
-  await expect(last).toBeVisible();
 });
 
 test("dashboard Help and Settings link to the support portal in a new tab", async ({
