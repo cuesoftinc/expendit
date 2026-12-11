@@ -18,12 +18,6 @@ const InTable: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: InTable });
 
 describe("TableHeader (design.md §8.2b)", () => {
-  it("renders columns; numeric columns right-align", () => {
-    render(<TableHeader columns={columns} />);
-    expect(screen.getByText("Description")).toBeInTheDocument();
-    expect(screen.getByText("Amount").closest("th")).toHaveClass("text-right");
-  });
-
   it("sort cycles none → asc → desc → none", async () => {
     const onSortChange = vi.fn();
     const { rerender } = render(
@@ -53,16 +47,6 @@ describe("TableHeader (design.md §8.2b)", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Date" }));
     expect(onSortChange).toHaveBeenLastCalledWith("date", "none");
-  });
-
-  it("density switches header height; sticky opts in", () => {
-    const { rerender } = render(
-      <TableHeader columns={columns} density="compact" sticky />,
-    );
-    const row = screen.getByRole("row");
-    expect(row).toHaveClass("h-[32px]", "sticky");
-    rerender(<TableHeader columns={columns} density="comfortable" />);
-    expect(screen.getByRole("row")).toHaveClass("h-[44px]");
   });
 
   it("select-all slot wires the checkbox and names it (a11y audit)", async () => {

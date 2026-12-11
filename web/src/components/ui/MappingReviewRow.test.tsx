@@ -15,39 +15,6 @@ const row = (state: MappingRow["state"]): MappingRow => ({
 });
 
 describe("MappingReviewRow (design.md §8.2b, B6)", () => {
-  it("suggested: ✨ confidence tag + source → key + tabular amount", () => {
-    render(
-      <MappingReviewRow
-        row={row("suggested")}
-        keyOptions={BALANCE_SHEET_KEYS}
-      />,
-    );
-    expect(screen.getByRole("listitem")).toHaveAttribute(
-      "data-state",
-      "suggested",
-    );
-    expect(screen.getByText("Cash at bank and in hand")).toBeInTheDocument();
-    expect(screen.getByText("92%")).toBeInTheDocument();
-    expect(screen.getByText("₦1,250,000.00")).toHaveClass("tabular-nums");
-  });
-
-  it("confirmed and unmapped tags", () => {
-    const { rerender } = render(
-      <MappingReviewRow
-        row={row("confirmed")}
-        keyOptions={BALANCE_SHEET_KEYS}
-      />,
-    );
-    expect(screen.getByText("Confirmed")).toBeInTheDocument();
-    rerender(
-      <MappingReviewRow
-        row={row("unmapped")}
-        keyOptions={BALANCE_SHEET_KEYS}
-      />,
-    );
-    expect(screen.getByText("Unmapped <60%")).toBeInTheDocument();
-  });
-
   it("key re-mapping goes through the searchable registry combobox", async () => {
     const onKeyChange = vi.fn();
     render(

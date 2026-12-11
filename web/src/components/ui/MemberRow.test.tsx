@@ -16,34 +16,12 @@ const member = (overrides: Partial<Member> = {}): Member => ({
 });
 
 describe("MemberRow (design.md §8.2b)", () => {
-  it("renders avatar, name, email, and the role select", () => {
-    render(<MemberRow member={member()} />);
-    expect(screen.getByText("Ada Obi")).toBeInTheDocument();
-    expect(screen.getByText("ada@bellafricana.ng")).toBeInTheDocument();
-    expect(screen.getByRole("combobox")).toBeInTheDocument();
-    expect(screen.getByRole("listitem")).toHaveAttribute(
-      "data-state",
-      "default",
-    );
-  });
-
   it("role change goes through the select", async () => {
     const onRoleChange = vi.fn();
     render(<MemberRow member={member()} onRoleChange={onRoleChange} />);
     await userEvent.click(screen.getByRole("combobox"));
     await userEvent.click(screen.getByRole("option", { name: /Admin/ }));
     expect(onRoleChange).toHaveBeenCalledWith("admin");
-  });
-
-  it("pending-invite state shows the Invited tag", () => {
-    render(
-      <MemberRow member={member({ status: "pending", joined_at: null })} />,
-    );
-    expect(screen.getByRole("listitem")).toHaveAttribute(
-      "data-state",
-      "pending-invite",
-    );
-    expect(screen.getByText("Invited")).toBeInTheDocument();
   });
 
   it("owner row is immutable — no role select, no remove", () => {

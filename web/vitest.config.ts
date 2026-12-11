@@ -4,15 +4,9 @@ import { defineConfig } from "vitest/config";
 
 // .ts suites that touch window storage or render hooks.
 const DOM_TS = [
-  "src/auth/test-mode-provider.test.ts",
-  "src/controllers/use-analytics.test.ts",
   "src/controllers/use-categories.test.ts",
-  "src/controllers/use-github-stars.test.ts",
-  "src/controllers/use-home-demo.test.ts",
   "src/controllers/use-saved-views.test.ts",
-  "src/controllers/use-theme.test.ts",
   "src/lib/auth/sso.test.ts",
-  "src/lib/use-viewport-clamp.test.ts",
 ];
 
 /**

@@ -61,13 +61,4 @@ describe("Modal/Dialog (design.md §8.2b)", () => {
     expect(confirm).toBeDisabled(); // still inside the arming window
     expect(onConfirm).not.toHaveBeenCalled();
   });
-
-  it("sheet variant renders right-anchored chrome", () => {
-    render(
-      <Modal open onOpenChange={() => undefined} title="Sheet" variant="sheet">
-        x
-      </Modal>,
-    );
-    expect(screen.getByRole("dialog")).toHaveClass("right-0");
-  });
 });

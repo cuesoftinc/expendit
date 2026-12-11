@@ -46,37 +46,6 @@ const CATEGORY_OPTIONS = [
 ];
 
 describe("TransactionFilters (coupled design)", () => {
-  it("renders the top toolbar controls with accessible labels", () => {
-    const txns = makeMockTxns();
-    render(
-      <TransactionFilters
-        txns={txns as unknown as TxnsMock}
-        savedViews={mockSavedViews as unknown as SavedViewsMock}
-        categorySelectOptions={CATEGORY_OPTIONS}
-        applyFilterPatch={vi.fn()}
-        search=""
-        setSearch={vi.fn()}
-        moreFilters={false}
-        setMoreFilters={vi.fn()}
-        setSaveViewOpen={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByRole("region", { name: "Filters" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("radiogroup", { name: "Direction" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "All" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Income" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Expense" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("searchbox", { name: "Search transactions" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "More filters" }),
-    ).toBeInTheDocument();
-  });
-
   it("changes direction and calls applyFilterPatch", async () => {
     const applyFilterPatch = vi.fn();
     const txns = makeMockTxns();

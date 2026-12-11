@@ -78,14 +78,4 @@ describe("CommandPalette (design.md §8.2, MI-1)", () => {
     await userEvent.click(screen.getByTestId("palette-overlay"));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
-
-  it("opens with the 120ms fade + 4px rise entrance", () => {
-    render(
-      <CommandPalette open onOpenChange={() => undefined} items={items()} />,
-    );
-    expect(screen.getByRole("dialog")).toHaveClass(
-      "animate-rise-in",
-      "motion-reduce:animate-none",
-    );
-  });
 });

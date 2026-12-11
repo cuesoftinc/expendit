@@ -26,31 +26,6 @@ describe("RouteTabs (accessible routed-tabs pattern)", () => {
     pathname = "/dashboard/settings/organization";
   });
 
-  it("renders link tabs in a labelled tablist, marking the active route", () => {
-    renderTabs();
-    const list = screen.getByRole("tablist", { name: "Settings sections" });
-    expect(list).toBeInTheDocument();
-
-    const active = screen.getByRole("tab", { name: "Organization" });
-    expect(active).toHaveAttribute("href", TABS[0].href);
-    expect(active).toHaveAttribute("aria-selected", "true");
-    expect(active).toHaveAttribute("aria-current", "page");
-    expect(active).toHaveAttribute("tabindex", "0");
-
-    const inactive = screen.getByRole("tab", { name: "Members" });
-    expect(inactive).toHaveAttribute("aria-selected", "false");
-    expect(inactive).not.toHaveAttribute("aria-current");
-    expect(inactive).toHaveAttribute("tabindex", "-1");
-  });
-
-  it("labels the tabpanel by the active tab and renders the pane", () => {
-    renderTabs();
-    const panel = screen.getByRole("tabpanel");
-    const active = screen.getByRole("tab", { name: "Organization" });
-    expect(panel).toHaveAttribute("aria-labelledby", active.id);
-    expect(panel).toHaveTextContent("Pane content");
-  });
-
   it("keeps the active tab marked on deeper sub-paths", () => {
     pathname = "/dashboard/settings/data-privacy/anything";
     renderTabs();

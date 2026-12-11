@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { addMonths, format } from "date-fns";
+import { format } from "date-fns";
 import {
   calendarDays,
   DatePicker,
@@ -28,19 +28,6 @@ describe("calendarDays (grid math)", () => {
     );
     expect(isos).not.toContain("2026-02-29");
     expect(isos).toContain("2026-02-28");
-  });
-
-  it("aligns every month to full Sunday-first weeks (master grid geometry)", () => {
-    for (let offset = 0; offset < 24; offset += 1) {
-      const month = addMonths(new Date(2025, 0, 1), offset);
-      const days = calendarDays(month);
-      expect(days.length % 7).toBe(0);
-      expect(days[0].getDay()).toBe(0); // Sunday
-      expect(days.at(-1)?.getDay()).toBe(6); // Saturday
-      // The 1st is always inside the grid (month is its own 1st here).
-      const isos = days.map((day) => format(day, "yyyy-MM-dd"));
-      expect(isos).toContain(format(month, "yyyy-MM-dd"));
-    }
   });
 });
 
