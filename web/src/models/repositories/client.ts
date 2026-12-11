@@ -12,18 +12,21 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly details: Record<string, unknown>;
+  readonly retryAfter: string | null;
 
   constructor(
     status: number,
     code: string,
     message: string,
     details: Record<string, unknown> = {},
+    retryAfter: string | null = null,
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -107,6 +110,7 @@ const request = async <T>(
       envelope.error?.code ?? "unknown_error",
       envelope.error?.message ?? response.statusText,
       (envelope.error?.details as Record<string, unknown>) ?? {},
+      response.headers.get("Retry-After"),
     );
   }
 

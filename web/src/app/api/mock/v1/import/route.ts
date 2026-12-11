@@ -8,6 +8,7 @@
  * File-name triggers for the failure taxonomy (fixture behavior):
  *   *.exe / unknown ext → 415 unsupported_type
  *   name contains "password-protected" → job fails password_protected_pdf
+ *   name contains "quota-exceeded" → 429 quota_exceeded, Retry-After: 3600
  *   name contains "empty" → completed with 0 rows (no_transactions_found UX)
  */
 
@@ -82,6 +83,16 @@ export async function POST(request: Request) {
   const fileType = EXT_TO_TYPE[extensionOf(body.file_name)];
   if (!fileType) {
     return fail(415, "unsupported_type", "Upload a CSV, PDF, or receipt image");
+  }
+
+  if (body.file_name.toLowerCase().includes("quota-exceeded")) {
+    return fail(
+      429,
+      "quota_exceeded",
+      "Today's upload allowance is used up",
+      {},
+      { "Retry-After": "3600" },
+    );
   }
 
   // Consent gate (flows/import.md §3): images always need AI to parse —
