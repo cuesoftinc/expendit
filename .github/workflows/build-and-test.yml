@@ -195,3 +195,18 @@ jobs:
 
       - name: Validate
         run: terraform validate
+
+  # The one required check: every job above passed or was skipped for want of a change.
+  ci-done:
+    name: CI done
+    needs: [release-version, common, statements, analytics, web, terraform]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail when any job failed or was cancelled
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'length > 0 and all(.[]; .result == "success" or .result == "skipped")' >/dev/null
