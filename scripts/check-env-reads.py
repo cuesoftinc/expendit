@@ -31,6 +31,7 @@ SERVICES = [
 
 PLATFORM = {"PORT", "K_SERVICE", "K_REVISION", "CLOUD_RUN_JOB", "GCLOUD_PROJECT", "GCP_PROJECT", "CONTRACT_DIR", "NODE_ENV", "HOME", "PATH"}
 LIBRARY = {"GOOGLE_CLOUD_PROJECT"}
+# DOPPLER_* names are never delivered to a service (cuesoft-iac validates that), so they are not reads to list.
 NAME = r"[A-Z][A-Z0-9_]{2,}"
 SKIP_DIRS = {"node_modules", ".git", "tests", "tests_anny", "tests_body3d", "testdata", "vendor"}
 EXT = {"go": r"\.go$", "node": r"\.ts$", "python": r"\.py$", "collector": r"otel-collector[^/]*\.ya?ml$"}
@@ -85,7 +86,7 @@ def scan(root):
                 for path in files(base, lang):
                     with open(path, encoding="utf-8", errors="replace") as handle:
                         names |= names_in(handle.read(), lang)
-        out[service] = sorted(n for n in names if n not in PLATFORM)
+        out[service] = sorted(n for n in names if n not in PLATFORM and not n.startswith("DOPPLER_"))
     return out
 
 
