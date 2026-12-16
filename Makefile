@@ -7,10 +7,16 @@ KEY_ID       ?= $(shell date +%Y-%m)
 UVICORN_ARGS ?=
 .PHONY: help up down build rebuild logs ps restart clean mobile-goldens tf-init tf-plan tf-apply tf-destroy \
         deps-up ticketkey run-common run-statements run-analytics run-web run-web-mock \
-        test-common-short test-web-e2e check-dd-version verify verify-common verify-statements verify-analytics verify-web
+        test-common-short test-web-e2e check-dd-version check-env-reads test-env-reads-check verify verify-common verify-statements verify-analytics verify-web
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN{FS=":.*## "};{printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
+
+check-env-reads: ## Fail (exit 3) when a service reads an env name deploy/service-env-reads.json does not list
+	@python3 scripts/check-env-reads.py
+
+test-env-reads-check: ## Plant an env read, then require the check to fail on it
+	@python3 scripts/check-env-reads.py --self-test
 
 check-dd-version: ## Fail when a Cloud Run deploy in a workflow does not set DD_VERSION
 	scripts/check-dd-version.sh
