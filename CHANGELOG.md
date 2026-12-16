@@ -192,6 +192,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The database owner migration test runs on the CI Postgres service instead of downloading an embedded server from Maven Central, which failed the main push build once.
 - Release deploys also retry while the region is out of CPU quota.
 - The database moves to the role the service connects as when Postgres allows it.
 - Partial statement imports are marked incomplete and need explicit acceptance to confirm.
