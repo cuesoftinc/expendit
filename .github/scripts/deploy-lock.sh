@@ -15,7 +15,7 @@
 # Release deletes only an object whose nonce is the holder's own, so a lock taken over after a stall is never freed here.
 # State (project and nonce per held lock) lives in $DEPLOY_LOCK_STATE, which is how renew and release find what to act on.
 #
-# Env: DEPLOY_LOCK_BUCKET (cuesoft-iac-deploy-locks), DEPLOY_LOCK_LEASE_SECONDS (600), DEPLOY_LOCK_MAX_LEASE_SECONDS (3600), DEPLOY_LOCK_WAIT_SECONDS (3600),
+# Env: DEPLOY_LOCK_BUCKET (one bucket for every project; default per project, see bucket_for), DEPLOY_LOCK_LEASE_SECONDS (600), DEPLOY_LOCK_MAX_LEASE_SECONDS (3600), DEPLOY_LOCK_WAIT_SECONDS (3600),
 #      DEPLOY_LOCK_POLL_SECONDS (15), DEPLOY_LOCK_STATE (deploy-lock.state under $RUNNER_TEMP or $TMPDIR),
 #      DEPLOY_LOCK_HEARTBEAT (1; 0 when the caller renews itself), DEPLOY_LOCK_HOLDER (the workflow run, or user@host),
 #      DEPLOY_LOCK_API (https://storage.googleapis.com), DEPLOY_LOCK_ACCESS_TOKEN (else the active gcloud account).
@@ -23,7 +23,12 @@
 # Needs bash, curl, jq. Fails closed: a bucket or token that cannot be reached fails `acquire`.
 set -uo pipefail
 
-BUCKET=${DEPLOY_LOCK_BUCKET:-cuesoft-iac-deploy-locks}
+# The staging project keeps the original bucket; every other project holds its own (<project>-deploy-locks), so a production
+# release never depends on the staging project. DEPLOY_LOCK_BUCKET forces one bucket for every project (the tests).
+bucket_for() {
+  if [ -n "${DEPLOY_LOCK_BUCKET:-}" ]; then printf '%s' "$DEPLOY_LOCK_BUCKET"; return; fi
+  case "$1" in sandbox-e306a) printf 'cuesoft-iac-deploy-locks' ;; *) printf '%s-deploy-locks' "$1" ;; esac
+}
 API=${DEPLOY_LOCK_API:-https://storage.googleapis.com}
 LEASE=${DEPLOY_LOCK_LEASE_SECONDS:-600}
 # No honest holder leases longer than this; a lock that claims to expire later is forged or broken, and counts as stale.
@@ -97,19 +102,19 @@ lock_body() { # project nonce
 # create PROJECT NONCE [GENERATION]: write the lock if absent (generation 0) or exactly as read.
 write_lock() {
   lock_body "$1" "$2"
-  gcs POST "$API/upload/storage/v1/b/$BUCKET/o?uploadType=media&name=$(object_name "$1")&ifGenerationMatch=${3:-0}" "$work/lock.json"
+  gcs POST "$API/upload/storage/v1/b/$(bucket_for "$1")/o?uploadType=media&name=$(object_name "$1")&ifGenerationMatch=${3:-0}" "$work/lock.json"
 }
 
 # read_lock PROJECT -> CODE 200 with LOCK_GENERATION and $work/current.json, or 404 when free.
 read_lock() {
-  gcs GET "$API/storage/v1/b/$BUCKET/o/$(object_name "$1")?alt=media"
+  gcs GET "$API/storage/v1/b/$(bucket_for "$1")/o/$(object_name "$1")?alt=media"
   if [ "$CODE" = 200 ]; then
     LOCK_GENERATION=$(awk 'tolower($1) == "x-goog-generation:" {print $2}' "$work/headers" | tr -d '\r')
     cp "$work/body" "$work/current.json"
   fi
 }
 
-delete_lock() { gcs DELETE "$API/storage/v1/b/$BUCKET/o/$(object_name "$1")?ifGenerationMatch=$2"; }
+delete_lock() { gcs DELETE "$API/storage/v1/b/$(bucket_for "$1")/o/$(object_name "$1")?ifGenerationMatch=$2"; }
 
 fail_http() { die "$1 answered HTTP $CODE: $(head -c 300 "$work/body" 2>/dev/null) $(head -c 200 "$work/curl.err" 2>/dev/null)"; }
 
