@@ -71,11 +71,13 @@ gcs() {
   for attempt in 1 2 3; do
     tok=$(token) || true
     [ -n "$tok" ] || die "no access token (set DEPLOY_LOCK_ACCESS_TOKEN or log in to gcloud)"
+    (umask 077 && printf 'header = "Authorization: Bearer %s"\n' "$tok" >"$work/auth.conf")
     if [ -n "$data" ]; then
-      CODE=$(curl -sS --max-time 30 -X "$method" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' \
-        --data-binary "@$data" -D "$work/headers" -o "$work/body" -w '%{http_code}' "$url" 2>"$work/curl.err") || CODE=000
+      CODE=$(curl -sS --max-time 30 --config "$work/auth.conf" -X "$method" \
+        -H 'Content-Type: application/json' --data-binary "@$data" -D "$work/headers" -o "$work/body" -w '%{http_code}' \
+        "$url" 2>"$work/curl.err") || CODE=000
     else
-      CODE=$(curl -sS --max-time 30 -X "$method" -H "Authorization: Bearer $tok" \
+      CODE=$(curl -sS --max-time 30 --config "$work/auth.conf" -X "$method" \
         -D "$work/headers" -o "$work/body" -w '%{http_code}' "$url" 2>"$work/curl.err") || CODE=000
     fi
     case "$CODE" in 000 | 429 | 5??) sleep $((attempt * 3)) ;; *) return 0 ;; esac
