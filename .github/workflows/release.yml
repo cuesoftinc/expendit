@@ -208,6 +208,13 @@ jobs:
       - name: Setup gcloud
         uses: google-github-actions/setup-gcloud@v3
 
+      - name: Take the Cloud Run write lock
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          DEPLOY_LOCK_LEASE_SECONDS: "2700"
+          DEPLOY_LOCK_WAIT_SECONDS: "2400"
+        run: .github/scripts/deploy-lock.sh acquire "$GCP_PROJECT_ID"
+
       # Deploy by digest, never by tag: Cloud Run pulls Docker Hub images
       # through mirror.gcr.io, which has served stale manifests for tags and
       # can lag a fresh digest, so each deploy retries image pull failures.
@@ -242,3 +249,7 @@ jobs:
           DATADOG_RELEASE_LOOKUP_APP_KEY: ${{ secrets.DATADOG_RELEASE_LOOKUP_APP_KEY }}
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
         run: .github/scripts/datadog-release-version.sh created "sha-${GITHUB_SHA::7}" "$GCP_PROJECT_ID" expendit-api-common expendit-api-statements expendit-api-analytics-extract expendit-api-analytics-compute
+
+      - name: Release the Cloud Run write lock
+        if: ${{ always() }}
+        run: .github/scripts/deploy-lock.sh release

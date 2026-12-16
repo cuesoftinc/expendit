@@ -38,6 +38,9 @@ jobs:
       - name: Check DD_VERSION
         run: make check-dd-version
 
+      - name: Check deploy jobs hold the Cloud Run write lock
+        run: python3 .github/scripts/check-deploy-lock.py
+
   common:
     name: api/common · vet + test + build
     runs-on: ubuntu-latest
