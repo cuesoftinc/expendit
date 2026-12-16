@@ -77,6 +77,13 @@ def check(path):
         releases = [i for i, s in enumerate(steps) if RELEASE.search(s) and always(s)]
         if not acquires or acquires[0] > writes[0]:
             problems.append(f"{path}: job '{job}' writes Cloud Run before it takes the lock (deploy-lock.sh acquire)")
+        auths = [i for i, s in enumerate(steps) if re.search(r"uses:\s*google-github-actions/auth\b", s)]
+        late = [i for i, s in enumerate(steps) if re.search(r"uses:\s*actions/checkout\b", s) and "clean: false" not in s]
+        if auths and any(i > auths[0] for i in late):
+            problems.append(
+                f"{path}: job '{job}' checks out after google-github-actions/auth; the checkout's clean deletes the credentials file"
+                " (put the checkout first or set `clean: false`)"
+            )
         if not releases or releases[-1] < writes[-1]:
             problems.append(f"{path}: job '{job}' does not release the lock after its last write in an `if: always()` step")
     return problems
