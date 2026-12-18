@@ -15,7 +15,7 @@
     "test": "jest"
   },
   "dependencies": {
-    "@google-cloud/storage": "^9.0.0",
+    "@google-cloud/storage": "^9.1.0",
     "@nestjs/common": "^11.2.12",
     "@nestjs/core": "^11.2.12",
     "@nestjs/platform-express": "^11.2.12",
@@ -41,7 +41,7 @@
     "supertest": "^7.3.2",
     "ts-jest": "^29.4.15",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.75.0"
+    "typescript-eslint": "^8.76.0"
   },
   "jest": {
     "testEnvironment": "node",
