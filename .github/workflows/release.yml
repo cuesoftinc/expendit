@@ -34,8 +34,18 @@ env:
     ]
 
 jobs:
+  guard:
+    uses: cuesoftinc/.github/.github/workflows/release-guard.yml@main
+    permissions:
+      checks: read
+      contents: read
+    with:
+      ci-checks: |
+        CI done
+
   changes:
     name: images · changes
+    needs: guard
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -133,8 +143,8 @@ jobs:
 
   images:
     name: images · build + push
-    needs: [changes, build]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.build.result) }}
+    needs: [guard, changes, build]
+    if: ${{ needs.guard.result == 'success' && !cancelled() && needs.changes.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.build.result) }}
     runs-on: ubuntu-latest
     outputs:
       common: ${{ steps.digests.outputs.common }}

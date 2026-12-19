@@ -227,3 +227,6 @@ jobs:
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$NEEDS" | jq -e 'length > 0 and all(.[]; .result == "success" or .result == "skipped")' >/dev/null
+
+  release-guard-lint:
+    uses: cuesoftinc/.github/.github/workflows/release-guard-lint.yml@main
