@@ -1,0 +1,4 @@
+# Staging shares a 20 vCPU Cloud Run quota per region that is never raised (owner, 19 Dec 2026), so staging runs at most two
+# instances. Production reads only apphosting.yaml. cuesoft-iac sets this backend's environment to staging and checks the cap hourly.
+runConfig:
+  maxInstances: 2
