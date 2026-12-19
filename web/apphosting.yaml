@@ -1,0 +1,4 @@
+# Base App Hosting settings for every backend of this app. Production uses these alone; 100 is App Hosting's own default,
+# written out so the staging override (apphosting.staging.yaml) has a base to merge over.
+runConfig:
+  maxInstances: 100
