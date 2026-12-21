@@ -52,7 +52,7 @@ func New(a *app.App, producer bus.Producer, settle func(context.Context) error) 
 		// pubsub beside a shared Kafka: a writer for the heartbeat alone.
 		sweeper.Aiven = aiven.New(cfg.Aiven.APIToken, cfg.Aiven.Project, cfg.Aiven.KafkaService)
 		if hb, err := keepAwake(a); err != nil {
-			slog.Warn("no Kafka heartbeat: writer not built", "err", err)
+			slog.Error("no Kafka heartbeat: writer not built; the shared Kafka may power off", "err", err)
 		} else {
 			sweeper.Heartbeat = func(ctx context.Context) error { return hb.Heartbeat(ctx, "reaper") }
 		}

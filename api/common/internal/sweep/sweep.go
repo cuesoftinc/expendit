@@ -77,7 +77,11 @@ func (s *Sweeper) Reaper(ctx context.Context) error {
 		}
 	}
 	if s.Heartbeat != nil && HeartbeatDue(s.Now()) {
-		if err := s.Heartbeat(ctx); err != nil {
+		// Bounded, so a stalled Kafka never eats the settle budget below.
+		hbCtx, cancel := context.WithTimeout(ctx, heartbeatTimeout)
+		err := s.Heartbeat(hbCtx)
+		cancel()
+		if err != nil {
 			slog.Warn("kafka heartbeat failed", "step", "kafka.heartbeat", "error", err)
 		} else {
 			slog.Info("kafka heartbeat sent", "step", "kafka.heartbeat")
@@ -85,6 +89,9 @@ func (s *Sweeper) Reaper(ctx context.Context) error {
 	}
 	return s.settlePending(ctx, start)
 }
+
+// heartbeatTimeout bounds the reaper's Kafka heartbeat write.
+const heartbeatTimeout = 10 * time.Second
 
 // settleBudget ends the reaper's settles inside Cloud Scheduler's 60 s
 // attempt deadline.
