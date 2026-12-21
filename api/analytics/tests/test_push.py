@@ -192,8 +192,11 @@ async def test_a_token_from_another_account_is_403(pool, contract, store):
     def unverified(token, audience):
         return {"email_verified": False, "email": INVOKER}
 
+    def verified_as_text(token, audience):
+        return {"email_verified": "false", "email": INVOKER}
+
     body = push_body(await message(contract, store))
-    for verify in (stranger, unverified):
+    for verify in (stranger, unverified, verified_as_text):
         assert pool.client(verify=verify).post("/internal/pubsub", json=body, headers=AUTH).status_code == 403
     assert pool.handled == []
 

@@ -318,6 +318,9 @@ func TestIntegration(t *testing.T) {
 	if len(e.outbox(t, bus.EventImportReady)) != 1 {
 		t.Fatal("a replayed ticket must not queue a second import.ready")
 	}
+	if _, ok := e.store.objects[objKey]; !ok {
+		t.Fatal("a redelivered upload.received must keep the bytes the first delivery queued for analytics")
+	}
 
 	// ── Re-send from Postgres (I-17): a lost import.ready is queued again once.
 	if n, err := service.ResendStuck(ctx, e.db, e.imports, e.statements); err != nil || n != 0 {

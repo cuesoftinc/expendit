@@ -78,7 +78,7 @@ async def check_caller(
     except Exception:  # noqa: BLE001 - any failure to verify is a refusal
         log.warning("internal token rejected")
         return "unauthenticated"
-    if bool(claims.get("email_verified")) and claims.get("email") in invokers:
+    if claims.get("email_verified") is True and claims.get("email") in invokers:
         return "ok"
     return "forbidden"
 

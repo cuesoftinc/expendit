@@ -367,6 +367,20 @@ func InsertTicket(ctx context.Context, tx pgx.Tx, t model.UploadTicket) error {
 
 // UseTicket marks the ticket used and returns it; ErrNotFound when it is
 // unknown, already used, or expired (single use, S-5).
+// TicketUsed says whether the ticket exists and was already used: a
+// redelivered upload.received (at-least-once bus) whose first delivery owns
+// the uploaded bytes.
+func TicketUsed(ctx context.Context, tx pgx.Tx, jti string) (bool, error) {
+	var used bool
+	err := tx.QueryRow(ctx, `SELECT used_at IS NOT NULL FROM upload_ticket WHERE jti = $1`, jti).Scan(&used)
+	if err := translate(err); err == ErrNotFound {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return used, nil
+}
+
 func UseTicket(ctx context.Context, tx pgx.Tx, jti string) (*model.UploadTicket, error) {
 	var t model.UploadTicket
 	err := tx.QueryRow(ctx, `UPDATE upload_ticket SET used_at = now()

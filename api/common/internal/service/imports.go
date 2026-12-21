@@ -312,9 +312,21 @@ func (s *Imports) OnUploadReceived(ctx context.Context, raw json.RawMessage, sta
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		return nil // validated against the schema already; unreachable
 	}
-	discard := false
+	discard, redelivered := false, false
 	err := s.DB.AsSystem(ctx, func(tx pgx.Tx) error {
 		t, err := repository.UseTicket(ctx, tx, msg.TicketID)
+		if err == repository.ErrNotFound {
+			// A redelivery of an upload already accepted: the first delivery
+			// owns the bytes, so drop the message and keep the object.
+			used, uerr := repository.TicketUsed(ctx, tx, msg.TicketID)
+			if uerr != nil {
+				return uerr
+			}
+			if used {
+				redelivered = true
+				return nil
+			}
+		}
 		if err == repository.ErrNotFound || (err == nil && (t.OrgID != msg.OrgID || t.TargetID != msg.Target.ID || t.TargetKind != msg.Target.Kind)) {
 			// Replayed, expired or mismatched: drop it and its bytes.
 			discard = true
@@ -342,6 +354,9 @@ func (s *Imports) OnUploadReceived(ctx context.Context, raw json.RawMessage, sta
 	})
 	switch {
 	case err != nil:
+	case redelivered:
+		slog.Info("upload.received redelivered; already accepted", "step", "upload.received",
+			"ticket", msg.TicketID, "target", msg.Target.Kind, "target_id", msg.Target.ID)
 	case discard:
 		slog.Info("upload discarded: ticket replayed, expired or mismatched", "step", "upload.received",
 			"ticket", msg.TicketID, "target", msg.Target.Kind, "target_id", msg.Target.ID)

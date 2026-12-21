@@ -65,3 +65,11 @@ def test_pubsub_push_invokers_are_a_comma_separated_list(monkeypatch):
 def test_an_unknown_driver_fails_at_startup(monkeypatch, driver):
     with pytest.raises(ValidationError, match="bus_driver"):
         settings(monkeypatch, BUS_DRIVER=driver, KAFKA_BROKERS="a:9092", PUBSUB_PROJECT="p")
+
+
+def test_a_startup_error_never_prints_a_secret(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-secret-value")
+    monkeypatch.setenv("KAFKA_PASSWORD", "kafka-secret-value")
+    with pytest.raises(ValidationError) as failed:
+        settings(monkeypatch, BUS_DRIVER="pubsub")
+    assert "secret-value" not in str(failed.value)
