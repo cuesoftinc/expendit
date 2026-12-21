@@ -19,7 +19,7 @@ The base every service shares, then this service's own packages:
 
 ```
 cmd/server/            entry: config → deps → migrate → seed → serve + consume + publish
-cmd/jobs/              reaper | tmp-cleanup | retention | migrate | heartbeat (kafka driver only)
+cmd/jobs/              reaper | tmp-cleanup | retention | migrate | heartbeat (kafka, or pubsub with KAFKA_BROKERS)
 cmd/ticketkey/         generates an upload-ticket key pair
 internal/config/       typed env config, fails fast on missing settings
 internal/bus/          topics, envelope + claim-check, contract validation, the per-message Router; drivers: Kafka (producer, consumers; default) and Pub/Sub (producer, push handler), chosen by BUS_DRIVER

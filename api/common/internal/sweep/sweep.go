@@ -50,9 +50,9 @@ func (s *Sweeper) Jobs() map[string]func(context.Context) error {
 	}
 }
 
-// Reaper runs every 5 minutes. Steps 1, 4 and the wake half of 5 exist only
-// on the kafka driver: on pubsub Aiven, Heartbeat and Wake are nil and Settle
-// only publishes the outbox.
+// Reaper runs every 5 minutes. The wake half of 5 exists only on the kafka
+// driver; on pubsub Settle only publishes the outbox, and steps 1 and 4 run
+// only while a shared Kafka is kept awake (KAFKA_BROKERS set).
 //  1. powers Kafka back on if Aiven powered it off (I-17);
 //  2. processing > 10 min -> failed (worker crash, flows/import.md §3);
 //     awaiting_upload past ticket expiry -> deleted; compute requests
@@ -77,7 +77,11 @@ func (s *Sweeper) Reaper(ctx context.Context) error {
 		}
 	}
 	if s.Heartbeat != nil && HeartbeatDue(s.Now()) {
-		if err := s.Heartbeat(ctx); err != nil {
+		// Bounded, so a stalled Kafka never eats the settle budget below.
+		hbCtx, cancel := context.WithTimeout(ctx, heartbeatTimeout)
+		err := s.Heartbeat(hbCtx)
+		cancel()
+		if err != nil {
 			slog.Warn("kafka heartbeat failed", "step", "kafka.heartbeat", "error", err)
 		} else {
 			slog.Info("kafka heartbeat sent", "step", "kafka.heartbeat")
@@ -85,6 +89,9 @@ func (s *Sweeper) Reaper(ctx context.Context) error {
 	}
 	return s.settlePending(ctx, start)
 }
+
+// heartbeatTimeout bounds the reaper's Kafka heartbeat write.
+const heartbeatTimeout = 10 * time.Second
 
 // settleBudget ends the reaper's settles inside Cloud Scheduler's 60 s
 // attempt deadline.

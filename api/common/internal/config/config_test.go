@@ -188,6 +188,26 @@ func TestPubSubDriverStartsWithoutAnyKafkaSetting(t *testing.T) {
 	}
 }
 
+func TestPubSubReadsASharedKafkaOnlyWhenBrokersAreSet(t *testing.T) {
+	baseEnv(t)
+	t.Setenv("BUS_DRIVER", "pubsub")
+	t.Setenv("PUBSUB_PROJECT", "proj")
+	t.Setenv("KAFKA_BROKERS", "a:9092,b:9092")
+	t.Setenv("KAFKA_USERNAME", "u")
+	t.Setenv("AIVEN_API_TOKEN", "t")
+	t.Setenv("WAKE_EXTRACT_URL", "https://extract")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Kafka.Brokers) != 2 || cfg.Kafka.Username != "u" || cfg.Aiven.APIToken != "t" {
+		t.Fatalf("pubsub beside a shared Kafka reads it for the heartbeat: %+v %+v", cfg.Kafka, cfg.Aiven)
+	}
+	if cfg.Wake != (Wake{}) {
+		t.Fatalf("pubsub never wakes services: %+v", cfg.Wake)
+	}
+}
+
 func TestPubSubProjectFallsBackToTheGoogleCloudProject(t *testing.T) {
 	baseEnv(t)
 	t.Setenv("BUS_DRIVER", "pubsub")
