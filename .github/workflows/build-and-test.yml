@@ -229,4 +229,4 @@ jobs:
           echo "$NEEDS" | jq -e 'length > 0 and all(.[]; .result == "success" or .result == "skipped")' >/dev/null
 
   release-guard-lint:
-    uses: cuesoftinc/.github/.github/workflows/release-guard-lint.yml@main
+    uses: cuesoftinc/.github/.github/workflows/release-guard-lint.yml@v1
