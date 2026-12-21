@@ -1,21 +1,21 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { Kafka, Partitioners, type Producer } from 'kafkajs';
-import { CONFIG, type Config } from '../config/config';
-import { ContractService } from '../contract/contract.service';
-import { StorageService } from '../storage/storage.service';
-import { ENVELOPE_VERSION, UPLOADS_TOPIC } from './topics';
+import { buildEnvelope } from '../bus/envelope';
+import { UPLOADS_TOPIC } from '../bus/topics';
+import type { UploadProducer } from '../bus/upload-producer';
+import type { KafkaConfig } from '../config/config';
+import type { ContractService } from '../contract/contract.service';
+import type { StorageService } from '../storage/storage.service';
+import type { WakeService } from './wake.service';
 
 const KAFKA_RETRY_MS = 5_000;
 
 /**
  * Publishes validated envelopes (api/common/contract/envelope.schema.json) on
- * the CueLABS shared bus. Every product can read its lanes, so the payload
- * (it holds the file name) is written to tmp/ and the message carries only
- * the pointer (S-3 claim-check, docs/system-design.md §16 I-18).
+ * the CueLABS shared Kafka bus (BUS_DRIVER=kafka), then settles api/common so
+ * it consumes the message while this request still holds CPU.
  */
-@Injectable()
-export class KafkaProducerService implements OnModuleInit, OnModuleDestroy {
+export class KafkaProducerService implements UploadProducer, OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(KafkaProducerService.name);
   private readonly producer: Producer;
   private connected = false;
@@ -23,11 +23,11 @@ export class KafkaProducerService implements OnModuleInit, OnModuleDestroy {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
-    @Inject(CONFIG) config: Config,
+    kafka: KafkaConfig,
     private readonly contract: ContractService,
     private readonly storage: StorageService,
+    private readonly wake: WakeService,
   ) {
-    const { kafka } = config;
     const kafkaClient = new Kafka({
       clientId: 'expendit-api-statements',
       brokers: kafka.brokers,
@@ -62,31 +62,15 @@ export class KafkaProducerService implements OnModuleInit, OnModuleDestroy {
     await this.producer.disconnect();
   }
 
-  get isConnected(): boolean {
+  get isReady(): boolean {
     return this.connected;
   }
 
   async send(event: string, key: string, data: object): Promise<void> {
-    this.contract.validateData(event, data);
-    const id = randomUUID();
-    const body = Buffer.from(JSON.stringify(data));
-    const dataRef = await this.storage.store(
-      `${this.storage.prefix}/tmp/claims/${id}.json`,
-      body,
-      'application/json',
-      createHash('sha256').update(body).digest('hex'),
-    );
-    const envelope = {
-      type: event,
-      version: ENVELOPE_VERSION,
-      id,
-      request_id: randomUUID(),
-      produced_at: new Date().toISOString(),
-      data_ref: dataRef,
-    };
-    this.contract.validateEnvelope(envelope);
+    const envelope = await buildEnvelope(this.contract, this.storage, event, data);
     await this.connect();
     await this.producer.send({ topic: UPLOADS_TOPIC, acks: -1, messages: [{ key, value: JSON.stringify(envelope) }] });
+    await this.wake.common('upload.received');
   }
 
   private async connectWithRetry(): Promise<void> {

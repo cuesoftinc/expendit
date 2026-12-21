@@ -10,23 +10,19 @@ import contextlib
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
 
 from app.config import Settings
-from contract import Contract, ContractError
+from contract import Contract
 from kafka import envelope
 from kafka.client import connection_kwargs, start_with_retry
+from kafka.dispatch import BACKOFF, Dispatcher, Handler
 from kafka.topics import TOPIC_FOR
-from storage import ObjectMissing, ObjectStore
+from storage import ObjectStore
 
 log = logging.getLogger(__name__)
-
-Handler = Callable[[dict], Awaitable[None]]
-
-# Three attempts per message.
-BACKOFF: Sequence[float] = (1.0, 4.0)
 
 # Wait before the loop resumes after the consumer itself failed.
 RESUME_SECONDS = 2.0
@@ -60,12 +56,8 @@ class Consumer:
     ):
         self.group = group
         self._handlers = handlers
-        self._failures = failures or {}
-        self._backoff = backoff
+        self._dispatcher = Dispatcher(handlers, contract, store, settings.storage_prefix, failures, backoff)
         self._topics = sorted({TOPIC_FOR[event] for event in handlers})
-        self._contract = contract
-        self._store = store
-        self._prefix = settings.storage_prefix
         self._consumer = AIOKafkaConsumer(
             *self._topics,
             group_id=f"{settings.kafka_group_prefix}-{group}",
@@ -144,37 +136,6 @@ class Consumer:
 
     async def handle(self, topic: str, offset: int, value: dict) -> None:
         """Handles one of this pool's messages; returns once it may be
-        committed. Never log the payload (never-log list)."""
-        event = value["type"]
-        request_id = value.get("request_id")
-        extra = {"topic": topic, "offset": offset, "event": event, "request_id": request_id}
-        data: dict | None = None
-        token = envelope.REQUEST_ID.set(request_id)
-        try:
-            for attempt in range(len(self._backoff) + 1):
-                if attempt:
-                    await asyncio.sleep(self._backoff[attempt - 1])
-                try:
-                    if data is None:
-                        _, data = await envelope.unwrap(topic, value, self._contract, self._store, self._prefix)
-                except (ContractError, ObjectMissing, ValueError, KeyError):
-                    # Can never succeed; skip rather than block the partition.
-                    log.exception("dropping invalid message", extra=extra)
-                    return
-                except Exception:  # noqa: BLE001 - storage may be briefly away
-                    log.warning("could not read the payload; will retry", extra=extra | {"attempt": attempt + 1})
-                    continue
-                try:
-                    await self._handlers[event](data)
-                    return
-                except Exception:  # noqa: BLE001 - retried, then a failed result
-                    log.warning("handler failed; will retry", extra=extra | {"attempt": attempt + 1}, exc_info=True)
-            log.error("message kept failing; sending a failed result and committing", extra=extra)
-            fail = self._failures.get(event)
-            if fail is not None and data is not None:
-                try:
-                    await fail(data)
-                except Exception:  # noqa: BLE001 - the owner's re-send is the backstop
-                    log.exception("could not send the failed result", extra=extra)
-        finally:
-            envelope.REQUEST_ID.reset(token)
+        committed (the per-message routine is shared with the Pub/Sub push
+        route: kafka/dispatch.py)."""
+        await self._dispatcher.process(topic, value, {"topic": topic, "offset": offset})

@@ -22,4 +22,9 @@ deployment:
   selfHost: helm
   infrastructure: terraform
 
-deviations: []
+deviations:
+  - id: hosted-bus-pubsub
+    reason: >-
+      Owner ruling 2026-12-21 (D4): hosted Expendit on GCP runs Google Pub/Sub
+      (BUS_DRIVER=pubsub); self-host (compose, Helm) keeps Kafka (BUS_DRIVER=kafka,
+      the default). kafka stays active; see docs/system-design.md I-19.

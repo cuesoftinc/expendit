@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/cuesoftinc/expendit/api/common/internal/auth"
+	"github.com/cuesoftinc/expendit/api/common/internal/bus"
 	"github.com/cuesoftinc/expendit/api/common/internal/cache"
 	"github.com/cuesoftinc/expendit/api/common/internal/config"
-	"github.com/cuesoftinc/expendit/api/common/internal/kafka"
 	"github.com/cuesoftinc/expendit/api/common/internal/ratelimit"
 	"github.com/cuesoftinc/expendit/api/common/internal/repository"
 	"github.com/cuesoftinc/expendit/api/common/internal/service"
@@ -24,7 +24,7 @@ type App struct {
 	DB       *repository.DB
 	Store    storage.Store
 	Limiter  *ratelimit.Limiter
-	Contract *kafka.Contract
+	Contract *bus.Contract
 	// Startup is the one deadline every startup wait shares.
 	Startup startup.Policy
 
@@ -53,7 +53,7 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		db.Close()
 		return nil, err
 	}
-	contract, err := kafka.LoadContract()
+	contract, err := bus.LoadContract()
 	if err != nil {
 		return nil, err
 	}

@@ -7,7 +7,7 @@ import { AppModule } from '../app.module';
 import { CONFIG, type Config } from '../config/config';
 import { ContractService } from '../contract/contract.service';
 import { ErrorFilter } from '../errors/error.filter';
-import { KafkaProducerService } from '../kafka/kafka-producer.service';
+import { UPLOAD_PRODUCER } from '../bus/upload-producer';
 import { StorageService, type StoredObject } from '../storage/storage.service';
 import { makeSigner } from '../testing/tickets';
 
@@ -17,11 +17,10 @@ const CONTRACT_DIR = process.env.CONTRACT_DIR ?? join(__dirname, '..', '..', '..
 const config: Config = {
   port: 0,
   corsOrigins: ['http://localhost:3000'],
-  kafka: { brokers: ['unused:9092'], username: '', password: '', sslCa: '' },
+  bus: { driver: 'kafka', kafka: { brokers: ['unused:9092'], username: '', password: '', sslCa: '' }, wakeCommonUrl: '' },
   storage: { driver: 's3', bucket: 'b', prefix: 'expendit/test', endpoint: 'unused', accessKey: '', secretKey: '', useSsl: false },
   ticketPublicKeys: new Map([['k1', signer.publicKey]]),
   contractDir: CONTRACT_DIR,
-  wakeCommonUrl: '',
 };
 
 describe('POST /api/v1/uploads', () => {
@@ -43,9 +42,9 @@ describe('POST /api/v1/uploads', () => {
         },
         ready: async () => undefined,
       })
-      .overrideProvider(KafkaProducerService)
+      .overrideProvider(UPLOAD_PRODUCER)
       .useValue({
-        isConnected: true,
+        isReady: true,
         // Validate exactly as the real producer does.
         send: async (topic: string, key: string, data: Record<string, unknown>) => {
           contract.validateData(topic, data);

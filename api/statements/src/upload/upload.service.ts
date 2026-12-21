@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import sharp from 'sharp';
 import { detect, matches } from '../filetype/filetype';
-import { KafkaProducerService } from '../kafka/kafka-producer.service';
-import { UPLOAD_RECEIVED } from '../kafka/topics';
-import { WakeService } from '../kafka/wake.service';
+import { UPLOAD_RECEIVED } from '../bus/topics';
+import { UPLOAD_PRODUCER, type UploadProducer } from '../bus/upload-producer';
 import { StorageService } from '../storage/storage.service';
 import type { TicketClaims } from '../ticket/ticket.service';
 import { ApiError } from '../errors/api-error';
@@ -25,8 +24,7 @@ export class UploadService {
 
   constructor(
     private readonly storage: StorageService,
-    private readonly kafka: KafkaProducerService,
-    private readonly wake: WakeService,
+    @Inject(UPLOAD_PRODUCER) private readonly producer: UploadProducer,
   ) {}
 
   async accept(ticket: TicketClaims, file: Express.Multer.File | undefined): Promise<UploadAccepted> {
@@ -50,7 +48,7 @@ export class UploadService {
     }
 
     try {
-      await this.kafka.send(UPLOAD_RECEIVED, ticket.jti, {
+      await this.producer.send(UPLOAD_RECEIVED, ticket.jti, {
         ticket_id: ticket.jti,
         org_id: ticket.org_id,
         target: ticket.target,
@@ -60,10 +58,9 @@ export class UploadService {
       });
     } catch (error) {
       // The object stays in tmp/; common's 15-minute sweep removes it.
-      this.logger.error({ message: 'kafka publish failed', ticket: ticket.jti, error: (error as Error).message });
+      this.logger.error({ message: 'bus publish failed', ticket: ticket.jti, error: (error as Error).message });
       throw new ApiError(503, 'queue_unavailable', 'Uploads are temporarily unavailable; try again shortly');
     }
-    await this.wake.common('upload.received');
 
     this.logger.log({
       message: 'upload accepted; stored in tmp/ and handed to common',

@@ -74,9 +74,18 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Start the Pub/Sub emulator
+        working-directory: .
+        run: |
+          docker run -d --name pubsub -p 8085:8085 gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators \
+            gcloud beta emulators pubsub start --host-port=0.0.0.0:8085 --project=expendit-test
+          for i in $(seq 1 60); do curl -sf http://localhost:8085 >/dev/null && exit 0; sleep 2; done
+          docker logs pubsub; exit 1
+
       - name: Tests (unit + Postgres integration)
         run: go test ./...
         env:
+          PUBSUB_EMULATOR_HOST: localhost:8085
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
 
       - name: Build
@@ -108,8 +117,18 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Start the Pub/Sub emulator
+        working-directory: .
+        run: |
+          docker run -d --name pubsub -p 8085:8085 gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators \
+            gcloud beta emulators pubsub start --host-port=0.0.0.0:8085 --project=expendit-test
+          for i in $(seq 1 60); do curl -sf http://localhost:8085 >/dev/null && exit 0; sleep 2; done
+          docker logs pubsub; exit 1
+
       - name: Tests (validate against api/common/contract)
         run: npm test
+        env:
+          PUBSUB_EMULATOR_HOST: localhost:8085
 
       - name: Build
         run: npm run build
@@ -137,8 +156,18 @@ jobs:
       - name: Lint
         run: ruff check .
 
+      - name: Start the Pub/Sub emulator
+        working-directory: .
+        run: |
+          docker run -d --name pubsub -p 8085:8085 gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators \
+            gcloud beta emulators pubsub start --host-port=0.0.0.0:8085 --project=expendit-test
+          for i in $(seq 1 60); do curl -sf http://localhost:8085 >/dev/null && exit 0; sleep 2; done
+          docker logs pubsub; exit 1
+
       - name: Tests (validate against api/common/contract)
         run: pytest
+        env:
+          PUBSUB_EMULATOR_HOST: localhost:8085
 
   web:
     name: web · lint + typecheck + unit + build + Playwright

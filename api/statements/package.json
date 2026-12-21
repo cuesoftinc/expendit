@@ -2,7 +2,7 @@
   "name": "expendit-api-statements",
   "version": "0.2.0",
   "private": true,
-  "description": "Thin upload gateway: verifies the upload ticket api/common issued, checks the file, stores it in tmp/ and hands a pointer to Kafka.",
+  "description": "Thin upload gateway: verifies the upload ticket api/common issued, checks the file, stores it in tmp/ and hands a pointer to the bus (Kafka or Pub/Sub).",
   "engines": {
     "node": ">=24"
   },
@@ -15,6 +15,7 @@
     "test": "jest"
   },
   "dependencies": {
+    "@google-cloud/pubsub": "^6.5.2",
     "@google-cloud/storage": "^9.1.0",
     "@nestjs/common": "^11.2.12",
     "@nestjs/core": "^11.2.12",

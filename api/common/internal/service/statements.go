@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/cuesoftinc/expendit/api/common/internal/kafka"
+	"github.com/cuesoftinc/expendit/api/common/internal/bus"
 	"github.com/cuesoftinc/expendit/api/common/internal/middleware"
 	"github.com/cuesoftinc/expendit/api/common/internal/model"
 	"github.com/cuesoftinc/expendit/api/common/internal/ratelimit"
@@ -321,7 +321,7 @@ func (s *Statements) enqueueReady(ctx context.Context, tx pgx.Tx, st *repository
 	if err != nil {
 		return err
 	}
-	_, err = repository.Enqueue(ctx, tx, kafka.EventStatementReady, st.ID, requestID, map[string]any{
+	_, err = repository.Enqueue(ctx, tx, bus.EventStatementReady, st.ID, requestID, map[string]any{
 		"statement_id": st.ID, "org_id": st.OrgID, "kind": st.Kind, "period": st.Period, "currency": st.Currency,
 		"file_name": msg.FileName, "file_type": msg.FileType, "file": msg.Object, "ai_allowed": aiAllowed,
 	})

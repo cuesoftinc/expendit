@@ -7,7 +7,7 @@ reads os.environ.
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,11 +21,27 @@ class Settings(BaseSettings):
     # worker pool; compose and Helm run "all" in one process.
     analytics_pool: Literal["extract", "compute", "all"] = "all"
 
-    kafka_brokers: str = Field(min_length=1)
+    # Which message bus carries the work. kafka: compose, Helm and self-host
+    # (consumers in this process, drained by /internal/settle). pubsub: Google
+    # Pub/Sub on GCP (publisher only; Pub/Sub pushes work to /internal/pubsub).
+    # Anything else fails at startup.
+    bus_driver: Literal["kafka", "pubsub"] = "kafka"
+
+    # Kafka: required only when bus_driver is kafka.
+    kafka_brokers: str = ""
     kafka_username: str = ""
     kafka_password: str = ""
     kafka_ssl_ca: str = ""
     kafka_group_prefix: str = "expendit-analytics"
+
+    # Pub/Sub: used only when bus_driver is pubsub. Topics are
+    # <prefix>-uploads|requests|results. The project falls back to
+    # GOOGLE_CLOUD_PROJECT. The push subscriptions' service account(s)
+    # (comma-separated) may call POST /internal/pubsub with a Google ID token for
+    # INTERNAL_AUDIENCE. PUBSUB_EMULATOR_HOST is read by the Google client itself.
+    pubsub_project: str = ""
+    pubsub_topic_prefix: str = "expendit"
+    pubsub_push_invokers: str = ""
 
     # POST /internal/settle accepts a Google ID token for this audience (the
     # service's own URL) from these service accounts (comma-separated; api/common's).
@@ -50,6 +66,25 @@ class Settings(BaseSettings):
 
     # JSON Schemas copied from api/common/contract at build time.
     contract_dir: str = "contract"
+
+    @model_validator(mode="after")
+    def _bus_settings(self) -> "Settings":
+        if self.bus_driver == "kafka" and not self.kafka_broker_list:
+            raise ValueError("KAFKA_BROKERS is required when BUS_DRIVER=kafka")
+        if self.bus_driver == "pubsub":
+            if not self.pubsub_project_id:
+                raise ValueError("PUBSUB_PROJECT (or GOOGLE_CLOUD_PROJECT) is required when BUS_DRIVER=pubsub")
+            if not self.pubsub_topic_prefix.strip():
+                raise ValueError("PUBSUB_TOPIC_PREFIX must not be empty")
+        return self
+
+    @property
+    def pubsub_project_id(self) -> str:
+        return self.pubsub_project.strip() or self.google_cloud_project.strip()
+
+    @property
+    def pubsub_push_invoker_list(self) -> list[str]:
+        return [i.strip() for i in self.pubsub_push_invokers.split(",") if i.strip()]
 
     @property
     def kafka_broker_list(self) -> list[str]:

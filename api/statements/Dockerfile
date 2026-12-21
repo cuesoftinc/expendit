@@ -1,5 +1,5 @@
 # api/statements. Build context = the repository root, so the image can copy
-# the Kafka JSON Schemas from api/common/contract:
+# the bus JSON Schemas from api/common/contract:
 #   docker build -f api/statements/Dockerfile .
 # ---- deps ----
 FROM mirror.gcr.io/library/node:26-slim AS deps

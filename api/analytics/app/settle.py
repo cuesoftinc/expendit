@@ -9,15 +9,21 @@ results it sends) happens while the instance has CPU.
 Callers are checked here as well as by Cloud Run IAM: a Google ID token for
 INTERNAL_AUDIENCE from one of INTERNAL_INVOKERS. With neither configured every
 call is refused.
+
+The same token check (check_caller) guards POST /internal/pubsub (app/push.py).
+On BUS_DRIVER=pubsub there is nothing to drain, so idle_router answers
+POST /internal/settle with 204 and does no work: the only work settle ever did
+was draining the Kafka consumers.
 """
 
 import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from typing import Literal
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +61,28 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message, "details": {}}}, status_code=status)
 
 
+Caller = Literal["ok", "unauthenticated", "forbidden"]
+
+
+async def check_caller(
+    request: Request, audience: str, invokers: list[str] | tuple[str, ...], verify=verify_google_token
+) -> Caller:
+    """unauthenticated: no bearer token, or one Google does not vouch for as
+    issued for `audience`. forbidden: a genuine token from an account that is
+    not one of `invokers` (or whose email is not verified)."""
+    scheme, _, bearer = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not bearer.strip():
+        return "unauthenticated"
+    try:
+        claims = await asyncio.to_thread(verify, bearer.strip(), audience.rstrip("/"))
+    except Exception:  # noqa: BLE001 - any failure to verify is a refusal
+        log.warning("internal token rejected")
+        return "unauthenticated"
+    if bool(claims.get("email_verified")) and claims.get("email") in invokers:
+        return "ok"
+    return "forbidden"
+
+
 def router(
     run: Callable[[float], Awaitable[dict]],
     audience: str = "",
@@ -63,23 +91,12 @@ def router(
 ) -> APIRouter:
     r = APIRouter()
 
-    async def caller_ok(request: Request) -> bool:
-        scheme, _, bearer = request.headers.get("authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not bearer.strip():
-            return False
-        try:
-            claims = await asyncio.to_thread(verify, bearer.strip(), audience.rstrip("/"))
-        except Exception:  # noqa: BLE001 - any failure to verify is a refusal
-            log.warning("settle token rejected")
-            return False
-        return bool(claims.get("email_verified")) and claims.get("email") in invokers
-
     @r.post("/internal/settle")
     async def settle(request: Request):
         if not audience or not invokers:
             log.error("settle auth not configured")
             return _error(503, "unavailable", "Internal auth is not configured")
-        if not await caller_ok(request):
+        if await check_caller(request, audience, invokers, verify) != "ok":
             return _error(401, "unauthorized", "internal callers only")
         started = time.monotonic()
         try:
@@ -88,5 +105,25 @@ def router(
             log.exception("settle failed")
             return _error(500, "internal", "Something went wrong")
         return {**out, "ms": int((time.monotonic() - started) * 1000)}
+
+    return r
+
+
+def idle_router(
+    audience: str = "",
+    invokers: list[str] | tuple[str, ...] = (),
+    verify=verify_google_token,
+) -> APIRouter:
+    """POST /internal/settle for BUS_DRIVER=pubsub: the same callers, no drain."""
+    r = APIRouter()
+
+    @r.post("/internal/settle")
+    async def settle(request: Request):
+        if not audience or not invokers:
+            log.error("settle auth not configured")
+            return _error(503, "unavailable", "Internal auth is not configured")
+        if await check_caller(request, audience, invokers, verify) != "ok":
+            return _error(401, "unauthorized", "internal callers only")
+        return Response(status_code=204)
 
     return r

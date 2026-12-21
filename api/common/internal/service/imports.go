@@ -12,7 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/cuesoftinc/expendit/api/common/internal/kafka"
+	"github.com/cuesoftinc/expendit/api/common/internal/bus"
 	"github.com/cuesoftinc/expendit/api/common/internal/middleware"
 	"github.com/cuesoftinc/expendit/api/common/internal/model"
 	"github.com/cuesoftinc/expendit/api/common/internal/ratelimit"
@@ -296,12 +296,12 @@ func (s *Imports) deleteObject(ctx context.Context, key string) {
 // ── Consumers ───────────────────────────────────────────────────────────
 
 type uploadReceived struct {
-	TicketID string          `json:"ticket_id"`
-	OrgID    string          `json:"org_id"`
-	Target   ticket.Target   `json:"target"`
-	FileName string          `json:"file_name"`
-	FileType string          `json:"file_type"`
-	Object   kafka.ObjectRef `json:"object"`
+	TicketID string        `json:"ticket_id"`
+	OrgID    string        `json:"org_id"`
+	Target   ticket.Target `json:"target"`
+	FileName string        `json:"file_name"`
+	FileType string        `json:"file_type"`
+	Object   bus.ObjectRef `json:"object"`
 }
 
 // OnUploadReceived marks the ticket used, moves the job to processing and
@@ -377,7 +377,7 @@ func (s *Imports) enqueueReady(ctx context.Context, tx pgx.Tx, job *model.Import
 	if err != nil {
 		return err
 	}
-	_, err = repository.Enqueue(ctx, tx, kafka.EventImportReady, job.ID, requestID, map[string]any{
+	_, err = repository.Enqueue(ctx, tx, bus.EventImportReady, job.ID, requestID, map[string]any{
 		"job_id":     job.ID,
 		"org_id":     job.OrgID,
 		"source":     "upload",

@@ -21,7 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cuesoftinc/expendit/api/common/internal/auth"
-	"github.com/cuesoftinc/expendit/api/common/internal/kafka"
+	"github.com/cuesoftinc/expendit/api/common/internal/bus"
 	"github.com/cuesoftinc/expendit/api/common/internal/middleware"
 	"github.com/cuesoftinc/expendit/api/common/internal/model"
 	"github.com/cuesoftinc/expendit/api/common/internal/repository"
@@ -61,7 +61,7 @@ func (m *memStore) List(context.Context, string) ([]storage.Object, error) {
 type env struct {
 	db         *repository.DB
 	store      *memStore
-	contract   *kafka.Contract
+	contract   *bus.Contract
 	identity   *service.Identity
 	ledger     *service.Ledger
 	imports    *service.Imports
@@ -129,7 +129,7 @@ func setup(t *testing.T) *env {
 
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
 	signer := ticket.NewSigner("test", key, 5*time.Minute)
-	contract, err := kafka.LoadContract()
+	contract, err := bus.LoadContract()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestIntegration(t *testing.T) {
 			"ticket_id": ticketID, "org_id": alice.OrgID, "target": map[string]string{"kind": "import_job", "id": created.JobID},
 			"file_name": "gtb.csv", "file_type": "csv", "object": map[string]any{"bucket": "test", "key": objKey, "size": 9},
 		})
-		if err := e.contract.Validate(kafka.EventUploadReceived, b); err != nil {
+		if err := e.contract.Validate(bus.EventUploadReceived, b); err != nil {
 			t.Fatal(err)
 		}
 		return b
@@ -303,7 +303,7 @@ func TestIntegration(t *testing.T) {
 	if err := e.imports.OnUploadReceived(ctx, upload(jti(t, created.UploadTicket)), e.statements.UploadRouter()); err != nil {
 		t.Fatal(err)
 	}
-	ready := e.outbox(t, kafka.EventImportReady)
+	ready := e.outbox(t, bus.EventImportReady)
 	if len(ready) != 1 || ready[0]["job_id"] != created.JobID || ready[0]["ai_allowed"] != false {
 		t.Fatalf("import.ready: %+v", ready)
 	}
@@ -315,7 +315,7 @@ func TestIntegration(t *testing.T) {
 	if err := e.imports.OnUploadReceived(ctx, upload(jti(t, created.UploadTicket)), e.statements.UploadRouter()); err != nil {
 		t.Fatal(err)
 	}
-	if len(e.outbox(t, kafka.EventImportReady)) != 1 {
+	if len(e.outbox(t, bus.EventImportReady)) != 1 {
 		t.Fatal("a replayed ticket must not queue a second import.ready")
 	}
 
@@ -332,11 +332,11 @@ func TestIntegration(t *testing.T) {
 	if n, err := service.ResendStuck(ctx, e.db, e.imports, e.statements); err != nil || n != 1 {
 		t.Fatalf("a stuck job must be re-sent once: %d %v", n, err)
 	}
-	resent := e.outbox(t, kafka.EventImportReady)
+	resent := e.outbox(t, bus.EventImportReady)
 	if len(resent) != 2 || resent[1]["job_id"] != created.JobID || resent[1]["file"].(map[string]any)["key"] != objKey {
 		t.Fatalf("re-sent import.ready: %+v", resent)
 	}
-	if ids := e.requestIDs(t, kafka.EventImportReady); len(ids) != 2 || ids[0] == "" || ids[0] != ids[1] {
+	if ids := e.requestIDs(t, bus.EventImportReady); len(ids) != 2 || ids[0] == "" || ids[0] != ids[1] {
 		t.Fatalf("a re-send must keep the request_id: %v", ids)
 	}
 	if n, _ := service.ResendStuck(ctx, e.db, e.imports, e.statements); n != 0 {
@@ -356,7 +356,7 @@ func TestIntegration(t *testing.T) {
 		"anomalies": []map[string]any{{"rule_id": "large_transaction", "severity": "warn", "note": "big", "txn_index": 1}},
 		"warnings":  []string{},
 	})
-	if err := e.contract.Validate(kafka.EventImportProcessed, processed); err != nil {
+	if err := e.contract.Validate(bus.EventImportProcessed, processed); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.imports.OnImportProcessed(ctx, processed); err != nil {
@@ -419,7 +419,7 @@ func TestIntegration(t *testing.T) {
 	if _, err := e.statements.Confirm(ctx, acme, st.StatementID); code(err) != "validation_pending" {
 		t.Fatalf("confirm before validation must be 409 validation_pending, got %v", err)
 	}
-	requests := e.outbox(t, kafka.EventComputeRequested)
+	requests := e.outbox(t, bus.EventComputeRequested)
 	if len(requests) != 1 || requests[0]["kind"] != "statement_validation" {
 		t.Fatalf("compute.requested: %+v", requests)
 	}
@@ -428,7 +428,7 @@ func TestIntegration(t *testing.T) {
 		"data_version": requests[0]["data_version"], "period": "FY2025", "statement_id": st.StatementID, "status": "ok",
 		"validation": map[string]any{"ok": true, "codes": []string{}, "mapping_version": 1, "derived": []any{}, "warnings": []string{}},
 	})
-	if err := e.contract.Validate(kafka.EventComputeResults, result); err != nil {
+	if err := e.contract.Validate(bus.EventComputeResults, result); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.compute.OnComputeResults(ctx, result); err != nil {
@@ -439,7 +439,7 @@ func TestIntegration(t *testing.T) {
 		t.Fatalf("confirm after validation: %+v %v", confirmed, err)
 	}
 	kinds := map[string]int{}
-	for _, r := range e.outbox(t, kafka.EventComputeRequested) {
+	for _, r := range e.outbox(t, bus.EventComputeRequested) {
 		kinds[r["kind"].(string)]++
 	}
 	if kinds["ratios"] != 1 {
@@ -452,7 +452,7 @@ func TestIntegration(t *testing.T) {
 	// A read of a stale report reuses the pending request.
 	kinds = map[string]int{}
 	var ratiosReq map[string]any
-	for _, r := range e.outbox(t, kafka.EventComputeRequested) {
+	for _, r := range e.outbox(t, bus.EventComputeRequested) {
 		kinds[r["kind"].(string)]++
 		if r["kind"] == "ratios" {
 			ratiosReq = r
@@ -464,7 +464,7 @@ func TestIntegration(t *testing.T) {
 
 	// ── Overdue compute requests are re-sent once, keeping the request_id ──
 	if err := e.db.AsSystem(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE outbox SET published_at = now() WHERE event = $1`, kafka.EventComputeRequested); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE outbox SET published_at = now() WHERE event = $1`, bus.EventComputeRequested); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE compute_request SET requested_at = now() - interval '5 minutes' WHERE request_id = $1`, ratiosReq["request_id"])
@@ -475,10 +475,10 @@ func TestIntegration(t *testing.T) {
 	if n, err := service.ResendCompute(ctx, e.db); err != nil || n != 1 {
 		t.Fatalf("an overdue compute request must be re-sent once: %d %v", n, err)
 	}
-	if again := e.outbox(t, kafka.EventComputeRequested); len(again) != 1 || again[0]["request_id"] != ratiosReq["request_id"] {
+	if again := e.outbox(t, bus.EventComputeRequested); len(again) != 1 || again[0]["request_id"] != ratiosReq["request_id"] {
 		t.Fatalf("re-sent compute.requested: %+v", again)
 	}
-	ids := e.requestIDs(t, kafka.EventComputeRequested)
+	ids := e.requestIDs(t, bus.EventComputeRequested)
 	if ids[len(ids)-1] != ratiosReq["request_id"] {
 		t.Fatalf("the re-send must keep the envelope request_id: %v", ids)
 	}
@@ -514,7 +514,7 @@ func TestIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	taxRequests := 0
-	for _, r := range e.outbox(t, kafka.EventComputeRequested) {
+	for _, r := range e.outbox(t, bus.EventComputeRequested) {
 		if r["kind"] == "tax_estimate" {
 			taxRequests++
 		}
@@ -525,7 +525,7 @@ func TestIntegration(t *testing.T) {
 
 	// ── Tax requests carry the stored rule sets (S-10, §16 I-16) ────────
 	var tax map[string]any
-	for _, r := range e.outbox(t, kafka.EventComputeRequested) {
+	for _, r := range e.outbox(t, bus.EventComputeRequested) {
 		if r["kind"] == "tax_estimate" {
 			tax = r
 		}
@@ -540,11 +540,11 @@ func TestIntegration(t *testing.T) {
 		}
 	}
 	// Seeding again on a restart changes nothing and queues nothing.
-	before := len(e.outbox(t, kafka.EventComputeRequested))
+	before := len(e.outbox(t, bus.EventComputeRequested))
 	if err := service.SeedRulesets(ctx, e.db); err != nil {
 		t.Fatal(err)
 	}
-	if after := len(e.outbox(t, kafka.EventComputeRequested)); after != before {
+	if after := len(e.outbox(t, bus.EventComputeRequested)); after != before {
 		t.Fatalf("seeding queued messages: %d -> %d", before, after)
 	}
 }
@@ -589,7 +589,7 @@ func TestIncompleteImportNeedsAcceptance(t *testing.T) {
 		"extraction": map[string]any{"parts_total": 3, "parts_failed": 1,
 			"parts": []map[string]any{{"index": 1, "status": "read"}, {"index": 2, "status": "failed"}, {"index": 3, "status": "read"}}},
 	})
-	if err := e.contract.Validate(kafka.EventImportProcessed, processed); err != nil {
+	if err := e.contract.Validate(bus.EventImportProcessed, processed); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.imports.OnImportProcessed(ctx, processed); err != nil {
@@ -656,7 +656,7 @@ func TestCompleteImportConfirmsWithoutAcceptance(t *testing.T) {
 		"incomplete": false,
 		"extraction": map[string]any{"parts_total": 3, "parts_failed": 0},
 	})
-	if err := e.contract.Validate(kafka.EventImportProcessed, processed); err != nil {
+	if err := e.contract.Validate(bus.EventImportProcessed, processed); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.imports.OnImportProcessed(ctx, processed); err != nil {

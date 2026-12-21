@@ -35,7 +35,7 @@ The flow (system-design.md §6.1):
 | 401 | `invalid_ticket` / `ticket_expired` | missing, forged, unknown key, or past `exp` |
 | 413 | `file_too_large` | over the ticket's `max_bytes` (15 MB, S-6) |
 | 415 | `unsupported_type` | magic bytes don't match the declared type |
-| 503 | `storage_unavailable` / `queue_unavailable` | object storage or Kafka down |
+| 503 | `storage_unavailable` / `queue_unavailable` | object storage or the bus (Kafka or Pub/Sub) down |
 
 ## Layout
 
@@ -45,8 +45,9 @@ The base every service shares, then this service's own modules:
 src/main.ts            entry: JSON logs, CORS contract, error envelope
 src/app.module.ts
 src/config/            typed env config, fails fast on missing settings
-src/health/            /health, /ready (Kafka connected, bucket reachable)
-src/kafka/             topics + idempotent producer with envelope validation
+src/health/            /health, /ready (bucket reachable; Kafka connected too when `BUS_DRIVER=kafka`)
+src/bus/               `BUS_DRIVER` seam: producer interface, envelope + claim-check, Pub/Sub producer, topics
+src/kafka/             Kafka (kafkajs) idempotent producer and the settle call to api/common
 src/storage/           object store: gcs (cloud) | s3 (MinIO)
 src/contract/          JSON Schema validation (schemas from api/common/contract)
 src/telemetry/         JSON logger; the never-log list applies
@@ -68,6 +69,9 @@ dependencies.
 
 From the repo root: `make verify-statements` (typecheck, lint and tests).
 
-The end-to-end spec boots the real Nest app with fake storage and Kafka,
+The end-to-end spec boots the real Nest app with fake storage and a fake bus producer,
 signs tickets with a throwaway key, and validates every published message
 against the contract schemas.
+
+The Pub/Sub producer spec runs against the emulator and is skipped unless
+`PUBSUB_EMULATOR_HOST` is set (for example `localhost:8681`; the spec uses project `expendit-test`).

@@ -7,9 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	kgo "github.com/segmentio/kafka-go"
 
-	"github.com/cuesoftinc/expendit/api/common/internal/kafka"
+	"github.com/cuesoftinc/expendit/api/common/internal/bus"
 	"github.com/cuesoftinc/expendit/api/common/internal/outbox"
 	"github.com/cuesoftinc/expendit/api/common/internal/repository"
 )
@@ -26,12 +25,12 @@ type sender struct {
 	entered chan struct{}
 }
 
-func (s *sender) Message(_ context.Context, out kafka.Outgoing) (kgo.Message, error) {
+func (s *sender) Message(_ context.Context, out bus.Outgoing) (bus.Message, error) {
 	s.held("message")
-	return kgo.Message{Topic: out.Event, Key: []byte(out.Key), Value: out.Data}, nil
+	return bus.Message{Topic: out.Event, Key: out.Key, Value: out.Data}, nil
 }
 
-func (s *sender) Write(_ context.Context, msgs ...kgo.Message) error {
+func (s *sender) Write(_ context.Context, msgs ...bus.Message) error {
 	s.held("write")
 	if s.stall != nil {
 		s.entered <- struct{}{}
@@ -41,7 +40,7 @@ func (s *sender) Write(_ context.Context, msgs ...kgo.Message) error {
 		return s.fail
 	}
 	for _, m := range msgs {
-		s.sent = append(s.sent, string(m.Key))
+		s.sent = append(s.sent, m.Key)
 	}
 	return nil
 }

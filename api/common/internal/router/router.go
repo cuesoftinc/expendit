@@ -11,11 +11,18 @@ import (
 	"github.com/cuesoftinc/expendit/api/common/internal/middleware"
 )
 
-// Readiness reports whether the instance can serve: Postgres reachable,
-// consumers running, outbox publishing.
+// Readiness reports whether the instance can serve: Postgres reachable and,
+// on kafka, consumers running.
 type Readiness func(ctx context.Context) error
 
-func New(h *handler.Handlers, sso *handler.SSO, auth func(http.Handler) http.Handler, corsOrigins []string, ready Readiness, jobs, settle http.Handler) http.Handler {
+// Internal is an extra service-to-service route, guarded by its own caller
+// check: the Pub/Sub push endpoints.
+type Internal struct {
+	Pattern string // "POST /internal/pubsub/uploads"
+	Handler http.Handler
+}
+
+func New(h *handler.Handlers, sso *handler.SSO, auth func(http.Handler) http.Handler, corsOrigins []string, ready Readiness, jobs, settle http.Handler, internal ...Internal) http.Handler {
 	api := http.NewServeMux()
 	routes := map[string]http.HandlerFunc{
 		"GET /api/v1/me": h.Me,
@@ -99,6 +106,9 @@ func New(h *handler.Handlers, sso *handler.SSO, auth func(http.Handler) http.Han
 	root.Handle("POST /internal/jobs/{name}", jobs)
 	// Guarded by an ID-token check for the services allowed to settle common.
 	root.Handle("POST /internal/settle", settle)
+	for _, route := range internal {
+		root.Handle(route.Pattern, route.Handler)
+	}
 	root.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)

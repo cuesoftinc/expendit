@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/cuesoftinc/expendit/api/common/internal/kafka"
+	"github.com/cuesoftinc/expendit/api/common/internal/bus"
 	"github.com/cuesoftinc/expendit/api/common/internal/middleware"
 	"github.com/cuesoftinc/expendit/api/common/internal/model"
 	"github.com/cuesoftinc/expendit/api/common/internal/repository"
@@ -57,7 +57,7 @@ func (s *Compute) request(ctx context.Context, tx pgx.Tx, orgID, kind, scope str
 	for k, v := range extra {
 		msg[k] = v
 	}
-	outboxID, err := repository.Enqueue(ctx, tx, kafka.EventComputeRequested, orgID, requestID, msg)
+	outboxID, err := repository.Enqueue(ctx, tx, bus.EventComputeRequested, orgID, requestID, msg)
 	if err != nil {
 		return err
 	}

@@ -99,6 +99,7 @@ services:
       SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-expendit_session}
       OAUTH_STATE_COOKIE: ${OAUTH_STATE_COOKIE:-expendit_oauth_state}
       UPLOAD_TICKET_PRIVATE_KEY: ${UPLOAD_TICKET_PRIVATE_KEY:?set UPLOAD_TICKET_PRIVATE_KEY in .env}
+      BUS_DRIVER: ${BUS_DRIVER:-kafka}
       KAFKA_BROKERS: ${KAFKA_BROKERS:-kafka:9092}
       KAFKA_USERNAME: ${KAFKA_USERNAME:-}
       KAFKA_PASSWORD: ${KAFKA_PASSWORD:-}
@@ -135,6 +136,7 @@ services:
       PORT: "8081"
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       UPLOAD_TICKET_PUBLIC_KEYS: ${UPLOAD_TICKET_PUBLIC_KEYS:?set UPLOAD_TICKET_PUBLIC_KEYS in .env}
+      BUS_DRIVER: ${BUS_DRIVER:-kafka}
       KAFKA_BROKERS: ${KAFKA_BROKERS:-kafka:9092}
       KAFKA_USERNAME: ${KAFKA_USERNAME:-}
       KAFKA_PASSWORD: ${KAFKA_PASSWORD:-}
@@ -162,6 +164,7 @@ services:
       PORT: "8082"
       # Both analytics pools in one process for compose (§10.2).
       ANALYTICS_POOL: all
+      BUS_DRIVER: ${BUS_DRIVER:-kafka}
       KAFKA_BROKERS: ${KAFKA_BROKERS:-kafka:9092}
       KAFKA_USERNAME: ${KAFKA_USERNAME:-}
       KAFKA_PASSWORD: ${KAFKA_PASSWORD:-}
