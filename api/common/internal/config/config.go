@@ -20,8 +20,10 @@ type Config struct {
 	DatabaseURL string
 
 	// BusDriver picks the message bus: DriverKafka (default; self-host) or
-	// DriverPubSub (hosted). Kafka, Wake and Aiven are read only on
-	// DriverKafka; PubSub and PushInvokers only on DriverPubSub.
+	// DriverPubSub (hosted). Wake is read only on DriverKafka; PubSub and
+	// PushInvokers only on DriverPubSub. On DriverPubSub, Kafka and Aiven are
+	// read only when KAFKA_BROKERS is set: the reaper then keeps a shared
+	// managed Kafka awake for products still on it (heartbeat only).
 	BusDriver string
 	Kafka     Kafka
 	PubSub    PubSub
@@ -193,22 +195,20 @@ func Load() (*Config, error) {
 	cfg.BusDriver = or(os.Getenv("BUS_DRIVER"), DriverKafka)
 	switch cfg.BusDriver {
 	case DriverKafka:
-		cfg.Kafka = Kafka{
-			Brokers:  split(need("KAFKA_BROKERS")),
-			Username: os.Getenv("KAFKA_USERNAME"),
-			Password: os.Getenv("KAFKA_PASSWORD"),
-			SSLCA:    os.Getenv("KAFKA_SSL_CA"),
-		}
+		cfg.Kafka = kafkaFromEnv(split(need("KAFKA_BROKERS")))
 		cfg.Wake = Wake{
 			Extract: strings.TrimSpace(os.Getenv("WAKE_EXTRACT_URL")),
 			Compute: strings.TrimSpace(os.Getenv("WAKE_COMPUTE_URL")),
 		}
-		cfg.Aiven = Aiven{
-			APIToken:     strings.TrimSpace(os.Getenv("AIVEN_API_TOKEN")),
-			Project:      strings.TrimSpace(os.Getenv("AIVEN_PROJECT")),
-			KafkaService: strings.TrimSpace(os.Getenv("AIVEN_KAFKA_SERVICE")),
-		}
+		cfg.Aiven = aivenFromEnv()
 	case DriverPubSub:
+		// Staging shares one managed Kafka with Apparule until it moves too (D4):
+		// while KAFKA_BROKERS is delivered, the reaper sends the heartbeat that
+		// keeps it from powering off. Expendit itself never uses Kafka here.
+		if brokers := split(os.Getenv("KAFKA_BROKERS")); len(brokers) > 0 {
+			cfg.Kafka = kafkaFromEnv(brokers)
+			cfg.Aiven = aivenFromEnv()
+		}
 		cfg.PubSub = PubSub{
 			Project:     or(os.Getenv("PUBSUB_PROJECT"), os.Getenv("GOOGLE_CLOUD_PROJECT")),
 			TopicPrefix: or(os.Getenv("PUBSUB_TOPIC_PREFIX"), "expendit"),
@@ -296,4 +296,21 @@ func atoi(v string, fallback int) int {
 		return n
 	}
 	return fallback
+}
+
+func kafkaFromEnv(brokers []string) Kafka {
+	return Kafka{
+		Brokers:  brokers,
+		Username: os.Getenv("KAFKA_USERNAME"),
+		Password: os.Getenv("KAFKA_PASSWORD"),
+		SSLCA:    os.Getenv("KAFKA_SSL_CA"),
+	}
+}
+
+func aivenFromEnv() Aiven {
+	return Aiven{
+		APIToken:     strings.TrimSpace(os.Getenv("AIVEN_API_TOKEN")),
+		Project:      strings.TrimSpace(os.Getenv("AIVEN_PROJECT")),
+		KafkaService: strings.TrimSpace(os.Getenv("AIVEN_KAFKA_SERVICE")),
+	}
 }

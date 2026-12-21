@@ -50,9 +50,9 @@ func (s *Sweeper) Jobs() map[string]func(context.Context) error {
 	}
 }
 
-// Reaper runs every 5 minutes. Steps 1, 4 and the wake half of 5 exist only
-// on the kafka driver: on pubsub Aiven, Heartbeat and Wake are nil and Settle
-// only publishes the outbox.
+// Reaper runs every 5 minutes. The wake half of 5 exists only on the kafka
+// driver; on pubsub Settle only publishes the outbox, and steps 1 and 4 run
+// only while a shared Kafka is kept awake (KAFKA_BROKERS set).
 //  1. powers Kafka back on if Aiven powered it off (I-17);
 //  2. processing > 10 min -> failed (worker crash, flows/import.md §3);
 //     awaiting_upload past ticket expiry -> deleted; compute requests
