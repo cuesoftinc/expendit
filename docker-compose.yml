@@ -190,6 +190,9 @@ services:
     image: cuesoft/expendit-api-common:latest
     pull_policy: never
     environment: *common-env
+    # The image's HEALTHCHECK probes the API server's /health, which the sweep loop never serves.
+    healthcheck:
+      disable: true
     entrypoint:
       - sh
       - -c
