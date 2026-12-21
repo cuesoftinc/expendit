@@ -19,7 +19,7 @@
  *                         controllers never fetch (MVC network seam)
  */
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -39,12 +39,8 @@ const REPO_RULES = {
       viewForbiddenImports: [/from\s+["']@\/models\/repositories/],
     }),
     fetchOnlyIn({
-      // Browser calls go through the client; the Gemini proxy call is
-      // server-only and lives beside it in the repositories.
-      files: [
-        "src/models/repositories/client.ts",
-        "src/models/repositories/gemini-proxy.ts",
-      ],
+      // Browser calls go through the client.
+      files: ["src/models/repositories/client.ts"],
       prefixes: [],
     }),
     rawHex({
@@ -220,8 +216,22 @@ function rawHex({
  *  other live, non-test file must stay off the network. */
 function fetchOnlyIn({ files, prefixes }) {
   const pattern = /(^|[^a-zA-Z.])fetch\(/;
+  let checkedAllowances = false;
   return {
     check({ path, lines }, fail) {
+      // An allowance for a file that does not exist is a hole for whoever
+      // adds it later (a dead gemini-proxy.ts entry sat here unnoticed):
+      // refuse it. Checked on first use, so only this repo's rules are held
+      // to its own files.
+      if (!checkedAllowances) {
+        checkedAllowances = true;
+        const missing = files.filter((file) => !existsSync(join(ROOT, file)));
+        if (missing.length > 0) {
+          throw new Error(
+            `check-boundaries: fetchOnlyIn allows files that do not exist: ${missing.join(", ")}`,
+          );
+        }
+      }
       if (isTestFile(path)) return;
       if (files.includes(path)) return;
       if (prefixes.some((prefix) => path.startsWith(prefix))) return;
