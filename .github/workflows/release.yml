@@ -35,7 +35,7 @@ env:
 
 jobs:
   guard:
-    uses: cuesoftinc/.github/.github/workflows/release-guard.yml@main
+    uses: cuesoftinc/.github/.github/workflows/release-guard.yml@v1
     permissions:
       checks: read
       contents: read
