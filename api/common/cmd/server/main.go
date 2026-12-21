@@ -1,8 +1,12 @@
-// Command server is api/common: the HTTP API, the Kafka consumers and the
-// outbox publisher in one process (system-design.md §4). In cloud it scales
-// to zero on request-based CPU: a write publishes its outbox rows before it
-// answers, whatever publishes for it settles it (POST /internal/settle,
-// §16 I-16), and it settles analytics in turn.
+// Command server is api/common: the HTTP API, the message consumers and the
+// outbox publisher in one process (system-design.md §4). BUS_DRIVER picks the
+// bus. On kafka (default) it scales to zero on request-based CPU: a write
+// publishes its outbox rows before it answers, whatever publishes for it
+// settles it (POST /internal/settle, §16 I-16), and it settles analytics in
+// turn. On pubsub there are no consumer loops or settles: Pub/Sub pushes each
+// message to POST /internal/pubsub/{uploads|results}, the handler publishes
+// the outbox rows it queued before it answers, and /internal/settle only
+// publishes the outbox.
 package main
 
 import (
@@ -19,10 +23,10 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/cuesoftinc/expendit/api/common/internal/app"
+	"github.com/cuesoftinc/expendit/api/common/internal/bus"
 	"github.com/cuesoftinc/expendit/api/common/internal/config"
 	"github.com/cuesoftinc/expendit/api/common/internal/handler"
 	"github.com/cuesoftinc/expendit/api/common/internal/jobs"
-	"github.com/cuesoftinc/expendit/api/common/internal/kafka"
 	"github.com/cuesoftinc/expendit/api/common/internal/logging"
 	"github.com/cuesoftinc/expendit/api/common/internal/middleware"
 	"github.com/cuesoftinc/expendit/api/common/internal/outbox"
@@ -62,58 +66,78 @@ func run() error {
 		return err
 	}
 
-	producer, err := kafka.NewProducer(cfg.Kafka, a.Contract, a.Store)
+	producer, err := bus.NewProducer(ctx, cfg, a.Contract, a.Store)
 	if err != nil {
 		return err
 	}
 	defer producer.Close()
-	waker := wake.New()
-	settleFor := map[string]string{
-		kafka.EventImportReady:      cfg.Wake.Extract,
-		kafka.EventStatementReady:   cfg.Wake.Extract,
-		kafka.EventComputeRequested: cfg.Wake.Compute,
-	}
-	publisher := &outbox.Publisher{DB: a.DB, Producer: producer, Interval: time.Second,
-		Wake: settleConsumers(waker, settleFor)}
+	publisher := &outbox.Publisher{DB: a.DB, Producer: producer, Interval: time.Second}
+	publish := publishOutbox(publisher)
 
-	consumers := map[string]map[string]kafka.Handler{
-		kafka.TopicUploads: {
-			kafka.EventUploadReceived: func(ctx context.Context, raw json.RawMessage) error {
+	// One Router per lane: the Kafka consumers and the Pub/Sub push handlers
+	// both run it.
+	handlers := map[string]map[string]bus.Handler{
+		bus.TopicUploads: {
+			bus.EventUploadReceived: func(ctx context.Context, raw json.RawMessage) error {
 				return a.Imports.OnUploadReceived(ctx, raw, a.Statements.UploadRouter())
 			},
 		},
-		kafka.TopicResults: {
-			kafka.EventImportProcessed: a.Imports.OnImportProcessed,
-			kafka.EventStatementMapped: a.Statements.OnStatementMapped,
-			kafka.EventComputeResults:  a.Compute.OnComputeResults,
+		bus.TopicResults: {
+			bus.EventImportProcessed: a.Imports.OnImportProcessed,
+			bus.EventStatementMapped: a.Statements.OnStatementMapped,
+			bus.EventComputeResults:  a.Compute.OnComputeResults,
 		},
 	}
-	failures := map[string]map[string]kafka.Failer{
-		kafka.TopicUploads: {kafka.EventUploadReceived: a.Imports.OnUploadReceivedFailed},
-		kafka.TopicResults: {
-			kafka.EventImportProcessed: a.Imports.OnImportProcessedFailed,
-			kafka.EventStatementMapped: a.Statements.OnStatementMappedFailed,
-			kafka.EventComputeResults:  a.Compute.OnComputeResultsFailed,
+	failures := map[string]map[string]bus.Failer{
+		bus.TopicUploads: {bus.EventUploadReceived: a.Imports.OnUploadReceivedFailed},
+		bus.TopicResults: {
+			bus.EventImportProcessed: a.Imports.OnImportProcessedFailed,
+			bus.EventStatementMapped: a.Statements.OnStatementMappedFailed,
+			bus.EventComputeResults:  a.Compute.OnComputeResultsFailed,
 		},
 	}
-	var running []*kafka.Consumer
-	var waiters []waiter
-	for topic, handlers := range consumers {
-		c, err := kafka.NewConsumer(cfg.Kafka, "expendit-common", topic, handlers, a.Contract, a.Store)
-		if err != nil {
+	routers := map[string]*bus.Router{}
+	for topic, h := range handlers {
+		routers[topic] = bus.NewRouter(topic, h, a.Contract, a.Store)
+		routers[topic].Failures = failures[topic]
+	}
+
+	var (
+		running  []*bus.Consumer // kafka only
+		flush    func(context.Context)
+		settle   func(context.Context) bool
+		internal []router.Internal
+	)
+	switch cfg.BusDriver {
+	case config.DriverKafka:
+		settleFor := map[string]string{
+			bus.EventImportReady:      cfg.Wake.Extract,
+			bus.EventStatementReady:   cfg.Wake.Extract,
+			bus.EventComputeRequested: cfg.Wake.Compute,
+		}
+		publisher.Wake = settleConsumers(wake.New(), settleFor)
+		var waiters []waiter
+		for _, r := range routers {
+			c, err := bus.NewConsumer(cfg.Kafka, "expendit-common", r)
+			if err != nil {
+				return err
+			}
+			running = append(running, c)
+			waiters = append(waiters, c)
+		}
+		// Consumers retry their own connect; waiting here keeps the first request from landing before Kafka is reachable.
+		if err := a.Startup.Wait(ctx, startup.Dep{Name: "kafka", Ping: running[0].Ping}); err != nil {
 			return err
 		}
-		c.Failures = failures[topic]
-		running = append(running, c)
-		waiters = append(waiters, c)
+		drain := drainAll(waiters)
+		settle = settler{drain: drain, publish: publish, budget: settleBudget}.run
+		flush = flushOutbox(publish, drain)
+	case config.DriverPubSub:
+		// No loops, drains or wakes: Pub/Sub pushes, and a settle is a publish.
+		settle = func(ctx context.Context) bool { publish(ctx); return true }
+		flush = func(ctx context.Context) { publish(ctx) }
+		internal = pushRoutes(middleware.GoogleVerifier{}, cfg.SchedulerAudience, cfg.PushInvokers, routers, flush)
 	}
-	// Consumers retry their own connect; waiting here keeps the first request from landing before Kafka is reachable.
-	if err := a.Startup.Wait(ctx, startup.Dep{Name: "kafka", Ping: running[0].Ping}); err != nil {
-		return err
-	}
-	drain := drainAll(waiters)
-	publish := publishOutbox(publisher)
-	settle := settler{drain: drain, publish: publish, budget: settleBudget}
 
 	sso := &handler.SSO{
 		Settings: handler.SSOSettings{
@@ -141,7 +165,7 @@ func run() error {
 		return nil
 	}
 	reaperSettle := func(ctx context.Context) error {
-		if !settle.run(ctx) {
+		if !settle(ctx) {
 			return errors.New("consumers still behind")
 		}
 		return nil
@@ -150,11 +174,11 @@ func run() error {
 		handler.RunJob(jobs.New(a, producer, reaperSettle)))
 	settleCallers := append([]string{cfg.SchedulerInvokerEmail}, cfg.SettleInvokers...)
 	settled := middleware.InternalAuth(middleware.GoogleVerifier{}, cfg.SchedulerAudience, settleCallers...)(
-		handler.Settle(settle.run))
-	var api http.Handler = router.New(h, sso, middleware.Authenticate(session, a.Identity), cfg.CORSOrigins, ready, scheduled, settled)
+		handler.Settle(settle))
+	var api http.Handler = router.New(h, sso, middleware.Authenticate(session, a.Identity), cfg.CORSOrigins, ready, scheduled, settled, internal...)
 	if cfg.OnCloudRun {
 		// Request-based CPU: publish before the first byte, never after it.
-		api = flushBeforeResponse(api, flushOutbox(publish, drain))
+		api = flushBeforeResponse(api, flush)
 	}
 	srv := &http.Server{Addr: ":" + cfg.Port, Handler: api, ReadHeaderTimeout: 10 * time.Second}
 
@@ -178,7 +202,7 @@ func run() error {
 		defer cancel()
 		return srv.Shutdown(shutdown)
 	})
-	// A consumer stops only when Kafka fails: the platform restarts the
+	// A consumer (kafka) stops only when Kafka fails: the platform restarts the
 	// process and uncommitted messages are redelivered.
 	return g.Wait()
 }

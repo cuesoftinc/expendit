@@ -4,15 +4,39 @@
  * process.env.
  */
 
+export interface KafkaConfig {
+  brokers: string[];
+  username: string;
+  password: string;
+  sslCa: string;
+}
+
+/**
+ * Which bus carries upload.received (BUS_DRIVER). Only the chosen driver's
+ * settings are read: Pub/Sub needs no KAFKA_* and no WAKE_COMMON_URL.
+ */
+export type BusConfig =
+  | {
+      driver: 'kafka';
+      kafka: KafkaConfig;
+      /**
+       * api/common's base URL, woken after each upload.received (scale to zero,
+       * docs/system-design.md §16 I-16). Empty where common always runs.
+       */
+      wakeCommonUrl: string;
+    }
+  | {
+      driver: 'pubsub';
+      /** GCP project that holds the topics. */
+      project: string;
+      /** Topics are `<topicPrefix>-uploads` and so on. */
+      topicPrefix: string;
+    };
+
 export interface Config {
   port: number;
   corsOrigins: string[];
-  kafka: {
-    brokers: string[];
-    username: string;
-    password: string;
-    sslCa: string;
-  };
+  bus: BusConfig;
   storage: {
     driver: 'gcs' | 's3';
     bucket: string;
@@ -27,11 +51,6 @@ export interface Config {
   ticketPublicKeys: Map<string, Buffer>;
   /** JSON Schemas copied from api/common/contract. */
   contractDir: string;
-  /**
-   * api/common's base URL, woken after each upload.received (scale to zero,
-   * docs/system-design.md §16 I-16). Empty where common always runs.
-   */
-  wakeCommonUrl: string;
 }
 
 export const CONFIG = Symbol('CONFIG');
@@ -40,6 +59,39 @@ const required = (env: NodeJS.ProcessEnv, name: string, missing: string[]): stri
   const value = env[name]?.trim() ?? '';
   if (!value) missing.push(name);
   return value;
+};
+
+const BUS_DRIVERS = ['kafka', 'pubsub'] as const;
+const DEFAULT_TOPIC_PREFIX = 'expendit';
+/** Pub/Sub topic ids start with a letter and allow letters, digits and - _ . ~ + %. */
+const TOPIC_PREFIX = /^[A-Za-z][A-Za-z0-9_.~+%-]*$/;
+
+/** Reads the settings of the chosen bus driver only; unknown drivers and missing settings are reported in `missing`. */
+const loadBus = (env: NodeJS.ProcessEnv, missing: string[]): BusConfig => {
+  const name = env.BUS_DRIVER?.trim() || 'kafka';
+  const driver = BUS_DRIVERS.find((d) => d === name);
+  if (!driver) {
+    missing.push(`BUS_DRIVER (${BUS_DRIVERS.join('|')}), got "${name}"`);
+    return { driver: 'kafka', kafka: { brokers: [], username: '', password: '', sslCa: '' }, wakeCommonUrl: '' };
+  }
+  if (driver === 'pubsub') {
+    const project = env.PUBSUB_PROJECT?.trim() || env.GOOGLE_CLOUD_PROJECT?.trim() || '';
+    if (!project) missing.push('PUBSUB_PROJECT (or GOOGLE_CLOUD_PROJECT)');
+    const topicPrefix = env.PUBSUB_TOPIC_PREFIX?.trim() || DEFAULT_TOPIC_PREFIX;
+    if (!TOPIC_PREFIX.test(topicPrefix)) missing.push(`PUBSUB_TOPIC_PREFIX ("${topicPrefix}" is not a valid topic id prefix)`);
+    return { driver, project, topicPrefix };
+  }
+  const brokers = required(env, 'KAFKA_BROKERS', missing);
+  return {
+    driver,
+    kafka: {
+      brokers: brokers.split(',').map((b) => b.trim()).filter(Boolean),
+      username: env.KAFKA_USERNAME ?? '',
+      password: env.KAFKA_PASSWORD ?? '',
+      sslCa: env.KAFKA_SSL_CA ?? '',
+    },
+    wakeCommonUrl: (env.WAKE_COMMON_URL ?? '').trim(),
+  };
 };
 
 /** UPLOAD_TICKET_PUBLIC_KEYS="kid1:<base64url raw key>,kid2:<…>". */
@@ -58,7 +110,7 @@ export const parsePublicKeys = (raw: string): Map<string, Buffer> => {
 
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
   const missing: string[] = [];
-  const brokers = required(env, 'KAFKA_BROKERS', missing);
+  const bus = loadBus(env, missing);
   const bucket = required(env, 'STORAGE_BUCKET', missing);
   const prefix = required(env, 'STORAGE_PREFIX', missing);
   const keys = required(env, 'UPLOAD_TICKET_PUBLIC_KEYS', missing);
@@ -75,12 +127,7 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean),
-    kafka: {
-      brokers: brokers.split(',').map((b) => b.trim()).filter(Boolean),
-      username: env.KAFKA_USERNAME ?? '',
-      password: env.KAFKA_PASSWORD ?? '',
-      sslCa: env.KAFKA_SSL_CA ?? '',
-    },
+    bus,
     storage: {
       driver,
       bucket,
@@ -92,6 +139,5 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     },
     ticketPublicKeys: parsePublicKeys(keys),
     contractDir: env.CONTRACT_DIR ?? 'contract',
-    wakeCommonUrl: (env.WAKE_COMMON_URL ?? '').trim(),
   };
 };

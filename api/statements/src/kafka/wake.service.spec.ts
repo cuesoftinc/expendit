@@ -1,6 +1,5 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Config } from '../config/config';
 import { WakeService } from './wake.service';
 
 describe('WakeService', () => {
@@ -29,7 +28,7 @@ describe('WakeService', () => {
   });
 
   const wake = (url: string) => {
-    const service = new WakeService({ wakeCommonUrl: url } as Config);
+    const service = new WakeService(url);
     service.onCloudRun = false;
     return service;
   };

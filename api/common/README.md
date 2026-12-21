@@ -19,12 +19,12 @@ The base every service shares, then this service's own packages:
 
 ```
 cmd/server/            entry: config → deps → migrate → seed → serve + consume + publish
-cmd/jobs/              reaper | tmp-cleanup | retention | migrate | heartbeat
+cmd/jobs/              reaper | tmp-cleanup | retention | migrate | heartbeat (kafka driver only)
 cmd/ticketkey/         generates an upload-ticket key pair
 internal/config/       typed env config, fails fast on missing settings
-internal/kafka/        topics, envelope + claim-check, producer, consumers, contract validation
+internal/bus/          topics, envelope + claim-check, contract validation, the per-message Router; drivers: Kafka (producer, consumers; default) and Pub/Sub (producer, push handler), chosen by BUS_DRIVER
 internal/storage/      object store: gcs (cloud) | s3 (S3-compatible; SeaweedFS in compose)
-contract/              JSON Schemas for every Kafka message (owned here; embedded)
+contract/              JSON Schemas for every bus message (owned here; embedded)
 
 internal/app/          wiring shared by the binaries
 internal/auth/         Google OAuth client, session JWTs, one-time sign-in handoffs
@@ -84,7 +84,17 @@ token's audience is `SCHEDULER_AUDIENCE` and that its verified `email` is
 | `cuelabs.results`: `statement.mapped` | stores line items and the v1 validation; deletes the raw file |
 | `cuelabs.results`: `compute.results` | stores validation, ratio reports and tax estimates if computed from the current data version |
 
-On Cloud Run (request-based CPU) a request publishes the outbox rows it
+With `BUS_DRIVER=pubsub` (hosted on GCP, system-design.md §16 I-19) there are
+no consumers, wake calls, settle drains or Aiven steps. Pub/Sub pushes each
+message to `POST /internal/pubsub/uploads` or `/internal/pubsub/results`
+(an ID token for `SCHEDULER_AUDIENCE` from an account in
+`PUBSUB_PUSH_INVOKERS`); the handler runs the same per-message routine as the
+Kafka consumer, publishes the outbox rows it queued, and answers 2xx whenever
+Kafka would have committed. Topics are `<PUBSUB_TOPIC_PREFIX>-uploads|requests|results`
+in `PUBSUB_PROJECT`. The reaper keeps its re-send, retention and tmp clean-up.
+
+With `BUS_DRIVER=kafka` (the default; compose and Helm):
+on Cloud Run (request-based CPU) a request publishes the outbox rows it
 queued before the first byte of its response, then `internal/wake` sends
 `POST /internal/settle` to the analytics pool that consumes them
 (`WAKE_EXTRACT_URL`, `WAKE_COMPUTE_URL`, with a Cloud Run ID token) and waits

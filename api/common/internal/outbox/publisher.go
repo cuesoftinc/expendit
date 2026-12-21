@@ -1,7 +1,8 @@
 // Package outbox publishes rows written by business transactions (§6.6).
 // Every instance publishes; a short lease keeps them off each other's rows, and
-// a row is marked published only after Kafka acknowledged it. A flush ends by
-// settling the services that consume what it sent (§16 I-16).
+// a row is marked published only after the bus (Kafka or Pub/Sub) acknowledged
+// it. On Kafka, a flush ends by settling the services that consume what it
+// sent (§16 I-16); on Pub/Sub nothing needs settling, so Wake is nil.
 package outbox
 
 import (
@@ -14,9 +15,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	kgo "github.com/segmentio/kafka-go"
 
-	"github.com/cuesoftinc/expendit/api/common/internal/kafka"
+	"github.com/cuesoftinc/expendit/api/common/internal/bus"
 	"github.com/cuesoftinc/expendit/api/common/internal/repository"
 )
 
@@ -52,10 +52,10 @@ func (g *gate) acquire(ctx context.Context) error {
 
 func (g *gate) release() { <-g.ch }
 
-// Sender is the part of kafka.Producer the publisher uses.
+// Sender is the part of bus.Producer the publisher uses.
 type Sender interface {
-	Message(ctx context.Context, out kafka.Outgoing) (kgo.Message, error)
-	Write(ctx context.Context, msgs ...kgo.Message) error
+	Message(ctx context.Context, out bus.Outgoing) (bus.Message, error)
+	Write(ctx context.Context, msgs ...bus.Message) error
 }
 
 type Publisher struct {
@@ -63,7 +63,7 @@ type Publisher struct {
 	Producer Sender
 	Interval time.Duration
 	// Wake is called once per flush with the events it published, and
-	// returns once the services that consume them have answered.
+	// returns once the services that consume them have answered; nil on pubsub.
 	Wake    func(ctx context.Context, sent map[string]int)
 	healthy bool
 	// mu runs one batch at a time in this process, holding no connection while
@@ -94,7 +94,7 @@ func (p *Publisher) Run(ctx context.Context) {
 }
 
 // Flush publishes batches until the outbox is empty, then settles the
-// consumers of what it sent. Kafka being down leaves rows queued (§9.2).
+// consumers of what it sent. The bus being down leaves rows queued (§9.2).
 func (p *Publisher) Flush(ctx context.Context) (int, error) {
 	batch := p.batch
 	if batch == nil {
@@ -123,7 +123,7 @@ func (p *Publisher) Flush(ctx context.Context) (int, error) {
 }
 
 // publishBatch leases, sends and marks one batch; the lease and the mark each
-// hold the connection for one statement and the storage and Kafka calls in
+// hold the connection for one statement and the storage and bus calls in
 // between hold none.
 func (p *Publisher) publishBatch(ctx context.Context) (map[string]int, int, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, lockWait)
@@ -156,7 +156,7 @@ func (p *Publisher) publishBatch(ctx context.Context) (map[string]int, int, erro
 		perEvent[row.Event]++
 	}
 	for event, count := range perEvent {
-		slog.Info("published to Kafka", "step", "outbox", "event", event, "topic", kafka.TopicFor[event], "messages", count)
+		slog.Info("published to the bus", "step", "outbox", "event", event, "topic", bus.TopicFor[event], "messages", count)
 	}
 	return perEvent, len(rows), nil
 }
@@ -187,12 +187,12 @@ func (p *Publisher) mark(ctx context.Context, ids []int64, owner string) (err er
 func (p *Publisher) send(ctx context.Context, rows []repository.OutboxRow) ([]int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, sendBudget)
 	defer cancel()
-	msgs := make([]kgo.Message, 0, len(rows))
+	msgs := make([]bus.Message, 0, len(rows))
 	ids := make([]int64, 0, len(rows))
 	for _, row := range rows {
-		msg, err := p.Producer.Message(ctx, kafka.Outgoing{Event: row.Event, Key: row.Key, RequestID: row.RequestID,
+		msg, err := p.Producer.Message(ctx, bus.Outgoing{Event: row.Event, Key: row.Key, RequestID: row.RequestID,
 			ClaimKey: ClaimKey(row), Data: row.Payload})
-		if errors.Is(err, kafka.ErrContract) {
+		if errors.Is(err, bus.ErrContract) {
 			// A row that fails its schema can never be sent; park it
 			// as published so it doesn't block the queue, and say so.
 			slog.Error("outbox row violates the contract; skipped", "id", row.ID, "event", row.Event, "error", err)

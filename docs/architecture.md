@@ -47,9 +47,9 @@ packages (system-design.md §16 I-1):
 | entry | `cmd/server`, `cmd/jobs` | `src/main.ts` | `app/main.py` |
 | typed config, fail-fast | `internal/config` | `src/config` | `app/config.py` |
 | `/health`, `/ready` | `internal/router` | `src/health` | `health/` |
-| Kafka transport | `internal/kafka` | `src/kafka` | `kafka/` |
+| Bus transport (`BUS_DRIVER=kafka\|pubsub`) | `internal/bus` | `src/bus`, `src/kafka` | `kafka/` (`pubsub.py`, `dispatch.py`) |
 | object storage (`gcs` \| `s3`) | `internal/storage` | `src/storage` | `storage/` |
-| schema validation | `internal/kafka/contract.go` | `src/contract` | `contract/` |
+| schema validation | `internal/bus/contract.go` | `src/contract` | `contract/` |
 | JSON logs | `log/slog` | `src/telemetry` | `telemetry/` |
 | **its own** | `handler`, `middleware`, `service`, `repository`, `model`, `ticket`, `outbox`, `ratelimit`, `sweep`, `migrations/`, `contract/` | `ticket`, `filetype`, `upload`, `errors` | `extract/{parse,dedup,categorize,anomaly,summary,mapping,ai}`, `compute/{registry,derive,ratios,tax,summary}` |
 

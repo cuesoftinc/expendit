@@ -19,11 +19,16 @@ type Config struct {
 	CORSOrigins []string
 	DatabaseURL string
 
-	Kafka   Kafka
-	Redis   Redis
-	Storage Storage
-	Wake    Wake
-	Aiven   Aiven
+	// BusDriver picks the message bus: DriverKafka (default; self-host) or
+	// DriverPubSub (hosted). Kafka, Wake and Aiven are read only on
+	// DriverKafka; PubSub and PushInvokers only on DriverPubSub.
+	BusDriver string
+	Kafka     Kafka
+	PubSub    PubSub
+	Redis     Redis
+	Storage   Storage
+	Wake      Wake
+	Aiven     Aiven
 
 	Auth Auth
 
@@ -36,6 +41,10 @@ type Config struct {
 	// SettleInvokers are the service accounts besides the scheduler's that
 	// may call /internal/settle with an ID token for SchedulerAudience.
 	SettleInvokers []string
+	// PushInvokers are the service accounts (the Pub/Sub push subscriptions'
+	// identity) that may call /internal/pubsub/* with an ID token for
+	// SchedulerAudience. Used only with DriverPubSub.
+	PushInvokers []string
 
 	// OnCloudRun is true in a Cloud Run service, where CPU is allocated only
 	// while a request runs.
@@ -62,6 +71,20 @@ type Auth struct {
 	OAuthStateCookie  string
 	// SecureCookies follows the redirect URI scheme: https sets Secure.
 	SecureCookies bool
+}
+
+// The bus drivers BUS_DRIVER accepts.
+const (
+	DriverKafka  = "kafka"
+	DriverPubSub = "pubsub"
+)
+
+// PubSub names the Google Pub/Sub topics: <TopicPrefix>-uploads, -requests
+// and -results in Project. The runtime service account is the identity; there
+// is no credential setting (PUBSUB_EMULATOR_HOST is read by the Google client).
+type PubSub struct {
+	Project     string
+	TopicPrefix string
 }
 
 type Kafka struct {
@@ -138,12 +161,6 @@ func Load() (*Config, error) {
 			SessionCookieName:  or(os.Getenv("SESSION_COOKIE_NAME"), "expendit_session"),
 			OAuthStateCookie:   or(os.Getenv("OAUTH_STATE_COOKIE"), "expendit_oauth_state"),
 		},
-		Kafka: Kafka{
-			Brokers:  split(need("KAFKA_BROKERS")),
-			Username: os.Getenv("KAFKA_USERNAME"),
-			Password: os.Getenv("KAFKA_PASSWORD"),
-			SSLCA:    os.Getenv("KAFKA_SSL_CA"),
-		},
 		Redis: Redis{
 			Host:      os.Getenv("REDIS_HOST"),
 			Port:      or(os.Getenv("REDIS_PORT"), "6379"),
@@ -162,15 +179,6 @@ func Load() (*Config, error) {
 			SecretKey: os.Getenv("STORAGE_SECRET_KEY"),
 			UseSSL:    os.Getenv("STORAGE_USE_SSL") != "false",
 		},
-		Wake: Wake{
-			Extract: strings.TrimSpace(os.Getenv("WAKE_EXTRACT_URL")),
-			Compute: strings.TrimSpace(os.Getenv("WAKE_COMPUTE_URL")),
-		},
-		Aiven: Aiven{
-			APIToken:     strings.TrimSpace(os.Getenv("AIVEN_API_TOKEN")),
-			Project:      strings.TrimSpace(os.Getenv("AIVEN_PROJECT")),
-			KafkaService: strings.TrimSpace(os.Getenv("AIVEN_KAFKA_SERVICE")),
-		},
 		SchedulerAudience:     strings.TrimRight(strings.TrimSpace(os.Getenv("SCHEDULER_AUDIENCE")), "/"),
 		SchedulerInvokerEmail: strings.TrimSpace(os.Getenv("SCHEDULER_INVOKER_EMAIL")),
 		SettleInvokers:        split(os.Getenv("SETTLE_INVOKERS")),
@@ -180,6 +188,37 @@ func Load() (*Config, error) {
 		UploadBytesDay:        int64(atoi(os.Getenv("UPLOAD_BYTES_PER_DAY"), 200<<20)),
 		UploadMaxBytes:        15 << 20, // S-6
 		ImportReapAfter:       10 * time.Minute,
+	}
+
+	cfg.BusDriver = or(os.Getenv("BUS_DRIVER"), DriverKafka)
+	switch cfg.BusDriver {
+	case DriverKafka:
+		cfg.Kafka = Kafka{
+			Brokers:  split(need("KAFKA_BROKERS")),
+			Username: os.Getenv("KAFKA_USERNAME"),
+			Password: os.Getenv("KAFKA_PASSWORD"),
+			SSLCA:    os.Getenv("KAFKA_SSL_CA"),
+		}
+		cfg.Wake = Wake{
+			Extract: strings.TrimSpace(os.Getenv("WAKE_EXTRACT_URL")),
+			Compute: strings.TrimSpace(os.Getenv("WAKE_COMPUTE_URL")),
+		}
+		cfg.Aiven = Aiven{
+			APIToken:     strings.TrimSpace(os.Getenv("AIVEN_API_TOKEN")),
+			Project:      strings.TrimSpace(os.Getenv("AIVEN_PROJECT")),
+			KafkaService: strings.TrimSpace(os.Getenv("AIVEN_KAFKA_SERVICE")),
+		}
+	case DriverPubSub:
+		cfg.PubSub = PubSub{
+			Project:     or(os.Getenv("PUBSUB_PROJECT"), os.Getenv("GOOGLE_CLOUD_PROJECT")),
+			TopicPrefix: or(os.Getenv("PUBSUB_TOPIC_PREFIX"), "expendit"),
+		}
+		if cfg.PubSub.Project == "" {
+			missing = append(missing, "PUBSUB_PROJECT (or GOOGLE_CLOUD_PROJECT)")
+		}
+		cfg.PushInvokers = split(os.Getenv("PUBSUB_PUSH_INVOKERS"))
+	default:
+		missing = append(missing, fmt.Sprintf("BUS_DRIVER (kafka|pubsub, not %q)", cfg.BusDriver))
 	}
 
 	if cfg.Storage.Driver != "gcs" && cfg.Storage.Driver != "s3" {

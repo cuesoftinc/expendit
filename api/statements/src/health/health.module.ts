@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
-import { KafkaModule } from '../kafka/kafka.module';
+import { BusModule } from '../bus/bus.module';
 import { StorageModule } from '../storage/storage.module';
 import { HealthController } from './health.controller';
 
 @Module({
-  imports: [KafkaModule, StorageModule],
+  imports: [BusModule, StorageModule],
   controllers: [HealthController],
 })
 export class HealthModule {}

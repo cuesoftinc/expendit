@@ -12,7 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/cuesoftinc/expendit/api/common/internal/kafka"
+	"github.com/cuesoftinc/expendit/api/common/internal/bus"
 	"github.com/cuesoftinc/expendit/api/common/internal/middleware"
 	"github.com/cuesoftinc/expendit/api/common/internal/model"
 	"github.com/cuesoftinc/expendit/api/common/internal/ratelimit"
@@ -296,12 +296,12 @@ func (s *Imports) deleteObject(ctx context.Context, key string) {
 // ── Consumers ───────────────────────────────────────────────────────────
 
 type uploadReceived struct {
-	TicketID string          `json:"ticket_id"`
-	OrgID    string          `json:"org_id"`
-	Target   ticket.Target   `json:"target"`
-	FileName string          `json:"file_name"`
-	FileType string          `json:"file_type"`
-	Object   kafka.ObjectRef `json:"object"`
+	TicketID string        `json:"ticket_id"`
+	OrgID    string        `json:"org_id"`
+	Target   ticket.Target `json:"target"`
+	FileName string        `json:"file_name"`
+	FileType string        `json:"file_type"`
+	Object   bus.ObjectRef `json:"object"`
 }
 
 // OnUploadReceived marks the ticket used, moves the job to processing and
@@ -312,9 +312,21 @@ func (s *Imports) OnUploadReceived(ctx context.Context, raw json.RawMessage, sta
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		return nil // validated against the schema already; unreachable
 	}
-	discard := false
+	discard, redelivered := false, false
 	err := s.DB.AsSystem(ctx, func(tx pgx.Tx) error {
 		t, err := repository.UseTicket(ctx, tx, msg.TicketID)
+		if err == repository.ErrNotFound {
+			// A redelivery of an upload already accepted: the first delivery
+			// owns the bytes, so drop the message and keep the object.
+			used, uerr := repository.TicketUsed(ctx, tx, msg.TicketID)
+			if uerr != nil {
+				return uerr
+			}
+			if used {
+				redelivered = true
+				return nil
+			}
+		}
 		if err == repository.ErrNotFound || (err == nil && (t.OrgID != msg.OrgID || t.TargetID != msg.Target.ID || t.TargetKind != msg.Target.Kind)) {
 			// Replayed, expired or mismatched: drop it and its bytes.
 			discard = true
@@ -342,6 +354,9 @@ func (s *Imports) OnUploadReceived(ctx context.Context, raw json.RawMessage, sta
 	})
 	switch {
 	case err != nil:
+	case redelivered:
+		slog.Info("upload.received redelivered; already accepted", "step", "upload.received",
+			"ticket", msg.TicketID, "target", msg.Target.Kind, "target_id", msg.Target.ID)
 	case discard:
 		slog.Info("upload discarded: ticket replayed, expired or mismatched", "step", "upload.received",
 			"ticket", msg.TicketID, "target", msg.Target.Kind, "target_id", msg.Target.ID)
@@ -377,7 +392,7 @@ func (s *Imports) enqueueReady(ctx context.Context, tx pgx.Tx, job *model.Import
 	if err != nil {
 		return err
 	}
-	_, err = repository.Enqueue(ctx, tx, kafka.EventImportReady, job.ID, requestID, map[string]any{
+	_, err = repository.Enqueue(ctx, tx, bus.EventImportReady, job.ID, requestID, map[string]any{
 		"job_id":     job.ID,
 		"org_id":     job.OrgID,
 		"source":     "upload",

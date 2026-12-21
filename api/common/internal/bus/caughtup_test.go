@@ -1,4 +1,4 @@
-package kafka
+package bus
 
 import (
 	"context"
@@ -57,7 +57,7 @@ func (f *fakeLag) OffsetFetch(_ context.Context, req *kgo.OffsetFetchRequest) (*
 }
 
 func consumerOver(f *fakeLag) *Consumer {
-	return &Consumer{topic: TopicResults, group: "expendit-common", lag: f, poll: 5 * time.Millisecond}
+	return &Consumer{Router: &Router{topic: TopicResults}, group: "expendit-common", lag: f, poll: 5 * time.Millisecond}
 }
 
 func TestCaughtUpComparesCommitsWithTheEndOfEveryPartition(t *testing.T) {

@@ -5,6 +5,7 @@ aiokafka==0.15.0
 jsonschema==4.26.0
 referencing==0.37.0
 google-cloud-storage==3.18.1
+google-cloud-pubsub==2.44.1
 google-auth==2.63.6
 minio==7.2.20
 httpx==0.29.0

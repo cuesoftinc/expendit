@@ -1,7 +1,8 @@
-import type { Config } from '../config/config';
+import type { KafkaConfig } from '../config/config';
 import type { ContractService } from '../contract/contract.service';
 import type { StorageService } from '../storage/storage.service';
 import { KafkaProducerService } from './kafka-producer.service';
+import type { WakeService } from './wake.service';
 
 const connect = jest.fn();
 const disconnect = jest.fn().mockResolvedValue(undefined);
@@ -13,9 +14,9 @@ jest.mock('kafkajs', () => ({
   Partitioners: { DefaultPartitioner: jest.fn() },
 }));
 
-const config = { kafka: { brokers: ['localhost:9092'] } } as unknown as Config;
+const kafka: KafkaConfig = { brokers: ['localhost:9092'], username: '', password: '', sslCa: '' };
 
-const build = () => new KafkaProducerService(config, {} as ContractService, {} as StorageService);
+const build = () => new KafkaProducerService(kafka, {} as ContractService, {} as StorageService, {} as WakeService);
 
 describe('KafkaProducerService startup connect', () => {
   beforeEach(() => {
@@ -34,13 +35,13 @@ describe('KafkaProducerService startup connect', () => {
 
     await service.onModuleInit();
     await jest.advanceTimersByTimeAsync(0);
-    expect(service.isConnected).toBe(false);
+    expect(service.isReady).toBe(false);
 
     await jest.advanceTimersByTimeAsync(5_000);
-    expect(service.isConnected).toBe(false);
+    expect(service.isReady).toBe(false);
 
     await jest.advanceTimersByTimeAsync(5_000);
-    expect(service.isConnected).toBe(true);
+    expect(service.isReady).toBe(true);
     expect(connect).toHaveBeenCalledTimes(3);
   });
 

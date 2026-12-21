@@ -1,4 +1,4 @@
-package kafka
+package bus
 
 import (
 	"context"
@@ -50,14 +50,14 @@ func (m *memBlobs) Exists(_ context.Context, key string) (bool, error) {
 
 const resultData = `{"request_id":"7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f","org_id":"3f6e2b1a-9c8d-4e7f-a6b5-c4d3e2f1a0b9","kind":"ratios","data_version":1,"status":"ok","ratios":[]}`
 
-func setupBus(t *testing.T) (*Contract, *memBlobs, *Producer) {
+func setupBus(t *testing.T) (*Contract, *memBlobs, *KafkaProducer) {
 	t.Helper()
 	contract, err := LoadContract()
 	if err != nil {
 		t.Fatal(err)
 	}
 	blobs := newBlobs()
-	producer, err := NewProducer(config.Kafka{Brokers: []string{"unused:9092"}}, contract, blobs)
+	producer, err := NewKafkaProducer(config.Kafka{Brokers: []string{"unused:9092"}}, contract, blobs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func setupBus(t *testing.T) (*Contract, *memBlobs, *Producer) {
 
 func TestSharedBus(t *testing.T) {
 	contract, blobs, producer := setupBus(t)
-	consumer := &Consumer{topic: TopicResults, handlers: map[string]Handler{EventComputeResults: nil}, contract: contract, blobs: blobs}
+	consumer := &Router{topic: TopicResults, handlers: map[string]Handler{EventComputeResults: nil}, contract: contract, blobs: blobs}
 	ctx := context.Background()
 
 	// Our payload goes by pointer: the lane carries no user data.
@@ -131,7 +131,7 @@ func TestClaimCheckIsWrittenOncePerClaimKey(t *testing.T) {
 
 func TestConsumerRejectsOffContractEnvelopes(t *testing.T) {
 	contract, blobs, _ := setupBus(t)
-	consumer := &Consumer{topic: TopicResults, handlers: map[string]Handler{EventComputeResults: nil}, contract: contract, blobs: blobs}
+	consumer := &Router{topic: TopicResults, handlers: map[string]Handler{EventComputeResults: nil}, contract: contract, blobs: blobs}
 	blobs.objects["expendit/test/compute/x.json"] = []byte(resultData)
 	head := `"type":"expendit.compute.results","id":"0b8f3c2e-6a1d-4c5e-9f7a-1d2e3f4a5b6c","produced_at":"2026-10-05T10:00:03Z"`
 	for name, raw := range map[string]string{
@@ -179,14 +179,13 @@ func (f *fakeReader) CommitMessages(_ context.Context, msgs ...kgo.Message) erro
 
 func (f *fakeReader) Close() error { return nil }
 
-func envelopeAt(t *testing.T, producer *Producer, offset int64) kgo.Message {
+func envelopeAt(t *testing.T, producer *KafkaProducer, offset int64) kgo.Message {
 	t.Helper()
 	msg, err := producer.Message(context.Background(), Outgoing{Event: EventComputeResults, Key: "k", RequestID: "r", Data: json.RawMessage(resultData)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg.Offset = offset
-	return msg
+	return kgo.Message{Topic: msg.Topic, Key: []byte(msg.Key), Value: msg.Value, Offset: offset}
 }
 
 func TestConsumerNeverBlocksThePartition(t *testing.T) {
@@ -204,8 +203,8 @@ func TestConsumerNeverBlocksThePartition(t *testing.T) {
 
 	call := 0
 	var failed []string
-	consumer := &Consumer{
-		reader: reader, topic: TopicResults, contract: contract, blobs: blobs, backoff: []time.Duration{0, 0},
+	consumer := &Consumer{reader: reader, Router: &Router{
+		topic: TopicResults, contract: contract, blobs: blobs, backoff: []time.Duration{0, 0},
 		handlers: map[string]Handler{EventComputeResults: func(context.Context, json.RawMessage) error {
 			call++
 			if call <= 3 {
@@ -220,7 +219,7 @@ func TestConsumerNeverBlocksThePartition(t *testing.T) {
 			}
 			return nil
 		}},
-	}
+	}}
 	if err := consumer.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -240,13 +239,13 @@ func TestConsumerStopsCleanlyMidRetry(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	reader := &fakeReader{msgs: []kgo.Message{envelopeAt(t, producer, 1)}, done: cancel}
-	consumer := &Consumer{
-		reader: reader, topic: TopicResults, contract: contract, blobs: blobs, backoff: []time.Duration{time.Hour},
+	consumer := &Consumer{reader: reader, Router: &Router{
+		topic: TopicResults, contract: contract, blobs: blobs, backoff: []time.Duration{time.Hour},
 		handlers: map[string]Handler{EventComputeResults: func(context.Context, json.RawMessage) error {
 			cancel()
 			return errors.New("interrupted")
 		}},
-	}
+	}}
 	if err := consumer.Run(ctx); err != nil {
 		t.Fatal(err)
 	}

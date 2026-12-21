@@ -126,3 +126,12 @@ func TestAPassThatChangedNothingIsDebug(t *testing.T) {
 		}
 	}
 }
+
+// On pubsub the reaper has no wake or settle target (the outbox publish is
+// Settle's job and only when set): settlePending must not even query.
+func TestSettlePendingDoesNothingWithoutAWakeOrSettleTarget(t *testing.T) {
+	s := &Sweeper{} // nil DB would panic on any query
+	if err := s.settlePending(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}

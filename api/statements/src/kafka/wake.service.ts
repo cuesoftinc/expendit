@@ -1,5 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { CONFIG, type Config } from '../config/config';
+import { Logger } from '@nestjs/common';
 
 /** Covers a cold start, a consumer-group join and common's own settle budget; stays inside the 60 s request timeout. */
 const SETTLE_TIMEOUT_MS = 45_000;
@@ -7,7 +6,7 @@ const SETTLE_TIMEOUT_MS = 45_000;
 const METADATA_IDENTITY = 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity';
 
 /**
- * Settles api/common after upload.received is sent (scale to zero,
+ * Settles api/common after upload.received is sent on Kafka (scale to zero,
  * docs/system-design.md §16 I-16). Cloud Run allocates CPU only while a
  * request is open, so a GET /health would start common but its consumer would
  * stall once the answer is sent. POST /internal/settle is answered only after
@@ -16,7 +15,6 @@ const METADATA_IDENTITY = 'http://metadata.google.internal/computeMetadata/v1/in
  * runs. Best-effort: a missed settle leaves the message in Kafka, and the
  * reaper job settles common while work is pending.
  */
-@Injectable()
 export class WakeService {
   private readonly logger = new Logger(WakeService.name);
   private readonly base: string;
@@ -24,8 +22,9 @@ export class WakeService {
   onCloudRun = Boolean(process.env.K_SERVICE);
   metadataIdentity = METADATA_IDENTITY;
 
-  constructor(@Inject(CONFIG) config: Config) {
-    this.base = config.wakeCommonUrl.replace(/\/+$/, '');
+  /** `wakeCommonUrl` is WAKE_COMMON_URL; empty where common always runs. */
+  constructor(wakeCommonUrl: string) {
+    this.base = wakeCommonUrl.replace(/\/+$/, '');
   }
 
   async common(reason: string): Promise<void> {

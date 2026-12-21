@@ -1,6 +1,6 @@
 // Command jobs runs one scheduled job and exits (system-design.md §6.7):
 //
-//	jobs reaper | tmp-cleanup | retention | migrate | heartbeat
+//	jobs reaper | tmp-cleanup | retention | migrate | heartbeat (kafka driver only)
 //
 // Cloud Scheduler triggers the sweeps over HTTP instead (POST /internal/jobs/{name} on the server).
 package main
@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"github.com/cuesoftinc/expendit/api/common/internal/app"
+	"github.com/cuesoftinc/expendit/api/common/internal/bus"
 	"github.com/cuesoftinc/expendit/api/common/internal/config"
 	"github.com/cuesoftinc/expendit/api/common/internal/jobs"
-	"github.com/cuesoftinc/expendit/api/common/internal/kafka"
 	"github.com/cuesoftinc/expendit/api/common/internal/logging"
 	"github.com/cuesoftinc/expendit/api/common/migrations"
 )
@@ -45,7 +45,7 @@ func run(args []string) error {
 	}
 	defer a.Close()
 
-	producer, err := kafka.NewProducer(cfg.Kafka, a.Contract, a.Store)
+	producer, err := bus.NewProducer(ctx, cfg, a.Contract, a.Store)
 	if err != nil {
 		return err
 	}

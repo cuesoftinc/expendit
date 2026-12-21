@@ -8,7 +8,8 @@ import (
 )
 
 // Settle runs one settle and answers whether the consumers caught up; the
-// caller guards the route.
+// caller guards the route. On pubsub a settle only publishes the outbox and
+// always answers caught_up: there are no consumers to drain.
 func Settle(run func(context.Context) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()

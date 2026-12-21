@@ -27,7 +27,8 @@ type Sweeper struct {
 	Wake     *wake.Waker
 	WakeURLs config.Wake
 	// Settle drains common's own consumers, publishes what they queued and
-	// drains again; nil where the consumers run on their own (cmd/jobs).
+	// drains again (kafka); on pubsub it only publishes the outbox. Nil where
+	// the consumers run on their own (cmd/jobs).
 	Settle func(context.Context) error
 
 	// Keeping the shared managed Kafka usable (§16 I-17); each is optional.
@@ -49,7 +50,9 @@ func (s *Sweeper) Jobs() map[string]func(context.Context) error {
 	}
 }
 
-// Reaper runs every 5 minutes:
+// Reaper runs every 5 minutes. Steps 1, 4 and the wake half of 5 exist only
+// on the kafka driver: on pubsub Aiven, Heartbeat and Wake are nil and Settle
+// only publishes the outbox.
 //  1. powers Kafka back on if Aiven powered it off (I-17);
 //  2. processing > 10 min -> failed (worker crash, flows/import.md §3);
 //     awaiting_upload past ticket expiry -> deleted; compute requests
@@ -148,6 +151,9 @@ func (s *Sweeper) reap(ctx context.Context) error {
 // results). Each settle drains what is waiting inside this request, which is
 // what gives the instances CPU. A failed settle is logged, not fatal.
 func (s *Sweeper) settlePending(ctx context.Context, start time.Time) error {
+	if s.Wake == nil && s.Settle == nil {
+		return nil
+	}
 	var outbox, extract, compute bool
 	err := s.DB.AsSystem(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT

@@ -1,4 +1,4 @@
-package kafka
+package bus
 
 import (
 	"encoding/json"
