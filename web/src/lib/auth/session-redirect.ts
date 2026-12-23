@@ -3,6 +3,10 @@ import { getAuthProvider } from "@/auth";
 const DESTINATION_KEY = "expendit.auth-next";
 let redirecting = false;
 
+/** Pages that need a session: where sign-in may send people back to. */
+const isAppPath = (pathname: string): boolean =>
+  /^\/(dashboard|onboarding)(\/|$)/.test(pathname);
+
 function safeDestination(value: string | null): string {
   if (!value || typeof window === "undefined") return "/dashboard";
   let url: URL;
@@ -11,10 +15,7 @@ function safeDestination(value: string | null): string {
   } catch {
     return "/dashboard";
   }
-  if (
-    url.origin !== window.location.origin ||
-    !/^\/(dashboard|onboarding)(\/|$)/.test(url.pathname)
-  ) {
+  if (url.origin !== window.location.origin || !isAppPath(url.pathname)) {
     return "/dashboard";
   }
   return url.pathname + url.search + url.hash;
@@ -43,10 +44,7 @@ export function signInDestination(): string {
 }
 
 export function sessionSignInUrl(): string {
-  if (
-    typeof window === "undefined" ||
-    !/^\/(dashboard|onboarding)(\/|$)/.test(window.location.pathname)
-  ) {
+  if (typeof window === "undefined" || !isAppPath(window.location.pathname)) {
     return "/signin";
   }
   const next =

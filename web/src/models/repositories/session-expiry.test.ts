@@ -8,7 +8,9 @@ vi.mock("@/auth", () => ({
   }),
   resetAuthProvider: vi.fn(),
 }));
-vi.mock("@/config/env", () => ({ env: { apiBase: "/api/v1" } }));
+vi.mock("@/config/env", () => ({
+  env: { apiBase: "/api/v1", testMode: false },
+}));
 
 const replace = vi.fn();
 
@@ -53,6 +55,18 @@ it("clears a stale session once for concurrent 401s and preserves the destinatio
   expect(replace).toHaveBeenCalledExactlyOnceWith(
     "/signin?next=%2Fdashboard%2Ftransactions%3Fcategory%3Dtravel%23ledger",
   );
+});
+
+it("leaves a signed-out /me read on the dashboard to the route guards", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(null, { status: 401 }),
+  );
+  const { api } = await import("./client");
+
+  await expect(api.get("/me")).rejects.toMatchObject({ status: 401 });
+
+  expect(clearSession).toHaveBeenCalledOnce();
+  expect(replace).not.toHaveBeenCalled();
 });
 
 it("does not redirect repeatedly when /me returns 401 on the sign-in page", async () => {

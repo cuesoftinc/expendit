@@ -29,6 +29,9 @@ it.each([
   "/signin",
   "/auth/callback",
   "http://[",
+  "/dashboardx",
+  "/dashboard/../signin",
+  "/\\evil.example",
 ])("rejects unsafe return destination %s", (next) => {
   window.history.replaceState(
     null,

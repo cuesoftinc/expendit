@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rememberSignInDestination } from "@/lib/auth/session-redirect";
 import AuthCallbackPage from "./page";
 
 const HANDOFF = "h".repeat(43);
@@ -132,6 +133,24 @@ describe("AuthCallbackPage contract", () => {
     expect(mocks.exchangeSsoSelectedChannel).toHaveBeenCalledWith({
       channel: "cookie",
     });
+  });
+
+  it("returns to the page stored before sign-in", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/signin?next=%2Fdashboard%2Ftransactions%3Fcategory%3Dtravel",
+    );
+    rememberSignInDestination();
+    window.history.replaceState(null, "", `/auth/callback?handoff=${HANDOFF}`);
+
+    render(<AuthCallbackPage />);
+
+    await waitFor(() =>
+      expect(mocks.routerReplace).toHaveBeenCalledExactlyOnceWith(
+        "/dashboard/transactions?category=travel",
+      ),
+    );
   });
 
   it("shows a sanitized OAuth error without attempting an exchange", async () => {

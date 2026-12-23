@@ -94,11 +94,14 @@ const request = async <T>(
 
   if (
     response.status === 401 &&
-    env.apiBase === "/api/v1" &&
+    !env.testMode &&
     !path.startsWith("/auth/") &&
     !headers["Upload-Ticket"]
   ) {
-    redirectExpiredSession();
+    // A 401 on the restore read is an ordinary signed-out visitor
+    // (flows/auth.md §2): the route guards own that navigation.
+    if (path === "/me") getAuthProvider().clearSession();
+    else redirectExpiredSession();
   }
 
   if (response.status === 204) return undefined as T;
