@@ -37,6 +37,7 @@ jobs:
   guard:
     uses: cuesoftinc/.github/.github/workflows/release-guard.yml@v1
     permissions:
+      actions: read
       checks: read
       contents: read
     with:
