@@ -6,6 +6,7 @@
  */
 
 import { getAuthProvider } from "@/auth";
+import { redirectExpiredSession } from "@/lib/auth/session-redirect";
 import { env } from "@/config/env";
 
 export class ApiError extends Error {
@@ -93,6 +94,18 @@ const request = async <T>(
     signal: options.signal,
     credentials: "include",
   });
+
+  if (
+    response.status === 401 &&
+    !env.testMode &&
+    !path.startsWith("/auth/") &&
+    !headers["Upload-Ticket"]
+  ) {
+    // A 401 on the restore read is an ordinary signed-out visitor
+    // (flows/auth.md §2): the route guards own that navigation.
+    if (path === "/me") getAuthProvider().clearSession();
+    else redirectExpiredSession();
+  }
 
   if (response.status === 204) return undefined as T;
 
