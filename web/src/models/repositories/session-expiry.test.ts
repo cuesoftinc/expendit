@@ -69,14 +69,14 @@ it("leaves a signed-out /me read on the dashboard to the route guards", async ()
   expect(replace).not.toHaveBeenCalled();
 });
 
-it("does not redirect repeatedly when /me returns 401 on the sign-in page", async () => {
+it("does not redirect repeatedly when a request returns 401 on the sign-in page", async () => {
   window.location.pathname = "/signin";
   vi.spyOn(globalThis, "fetch").mockResolvedValue(
     new Response(null, { status: 401 }),
   );
   const { api } = await import("./client");
 
-  await expect(api.get("/me")).rejects.toMatchObject({ status: 401 });
+  await expect(api.get("/orgs")).rejects.toMatchObject({ status: 401 });
 
   expect(clearSession).toHaveBeenCalledOnce();
   expect(replace).not.toHaveBeenCalled();
