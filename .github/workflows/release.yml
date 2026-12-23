@@ -193,6 +193,8 @@ jobs:
   deploy:
     name: deploy · Cloud Run (Sandbox)
     needs: images
+    # Explicit: a skipped build matrix (images already pushed, as on a run by hand) would otherwise skip this job too.
+    if: ${{ !cancelled() && needs.images.result == 'success' }}
     runs-on: ubuntu-latest
     environment: Sandbox
     permissions:
