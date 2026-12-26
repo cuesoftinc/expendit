@@ -43,6 +43,13 @@ func NewGoogle(clientID, clientSecret string) *Google {
 	}
 }
 
+// WithEndpoints points the client at other token and userinfo endpoints,
+// such as a local stand-in for Google.
+func (g *Google) WithEndpoints(tokenURL, userinfoURL string) *Google {
+	g.tokenURL, g.userinfoURL = tokenURL, userinfoURL
+	return g
+}
+
 // PKCEChallengeS256 is the S256 code challenge of a verifier.
 func PKCEChallengeS256(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
@@ -96,9 +103,10 @@ func (g *Google) ExchangeCode(ctx context.Context, code, redirectURI, codeVerifi
 	req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 
 	var info struct {
-		Sub   string `json:"sub"`
-		Email string `json:"email"`
-		Name  string `json:"name"`
+		Sub           string `json:"sub"`
+		Email         string `json:"email"`
+		EmailVerified any    `json:"email_verified"`
+		Name          string `json:"name"`
 	}
 	if err := g.do(req, &info); err != nil {
 		return nil, fmt.Errorf("google userinfo: %w", err)
@@ -106,7 +114,25 @@ func (g *Google) ExchangeCode(ctx context.Context, code, redirectURI, codeVerifi
 	if info.Sub == "" || info.Email == "" {
 		return nil, errors.New("google userinfo: missing subject or email")
 	}
+	if !emailVerified(info.EmailVerified) {
+		return nil, ErrEmailNotVerified
+	}
 	return &Identity{UID: info.Sub, Email: info.Email, Name: info.Name}, nil
+}
+
+// ErrEmailNotVerified is returned when Google has not confirmed the address.
+var ErrEmailNotVerified = errors.New("google userinfo: email address is not verified")
+
+// emailVerified accepts the boolean or string forms Google has returned for email_verified.
+func emailVerified(v any) bool {
+	switch t := v.(type) {
+	case bool:
+		return t
+	case string:
+		return t == "true"
+	default:
+		return false
+	}
 }
 
 func (g *Google) do(req *http.Request, out any) error {

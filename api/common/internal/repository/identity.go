@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 
@@ -19,8 +20,15 @@ func scanUser(row pgx.Row) (*model.User, error) {
 	return &u, nil
 }
 
+// ErrLinkedToOtherAccount is returned when the address belongs to a user
+// already linked to a different Google account.
+var ErrLinkedToOtherAccount = errors.New("address is linked to another google account")
+
 // UpsertUser finds the user by Google subject, else links a row by verified
 // email, else creates one (data-model.md §3). created reports a new row.
+// Linking by email only fills a row with no Google subject yet, or one of
+// the rows from before Google sign-in; a row linked to another Google
+// subject is never relinked.
 func UpsertUser(ctx context.Context, tx pgx.Tx, uid, email, name string) (u *model.User, created bool, err error) {
 	if u, err = scanUser(tx.QueryRow(ctx, `SELECT `+userCols+` FROM app_user WHERE google_sub = $1`, uid)); err == nil {
 		return u, false, nil
@@ -28,8 +36,15 @@ func UpsertUser(ctx context.Context, tx pgx.Tx, uid, email, name string) (u *mod
 		return nil, false, err
 	}
 	if u, err = scanUser(tx.QueryRow(ctx,
-		`UPDATE app_user SET google_sub = $1 WHERE lower(email) = lower($2) RETURNING `+userCols, uid, email)); err == nil {
+		`UPDATE app_user SET google_sub = $1
+		WHERE lower(email) = lower($2) AND (google_sub IS NULL OR google_sub !~ '^[0-9]+$')
+		RETURNING `+userCols, uid, email)); err == nil {
 		return u, false, nil
+	} else if err != ErrNotFound {
+		return nil, false, err
+	}
+	if _, err = FindUserByEmail(ctx, tx, email); err == nil {
+		return nil, false, ErrLinkedToOtherAccount
 	} else if err != ErrNotFound {
 		return nil, false, err
 	}
