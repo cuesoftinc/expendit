@@ -26,9 +26,9 @@ var ErrLinkedToOtherAccount = errors.New("address is linked to another google ac
 
 // UpsertUser finds the user by Google subject, else links a row by verified
 // email, else creates one (data-model.md §3). created reports a new row.
-// Linking by email only fills a row with no Google subject yet, or one still
-// keyed by an id from before Google sign-in (Google subjects are digits);
-// a row linked to another Google subject is never relinked.
+// Linking by email only fills a row with no Google subject yet, or one of
+// the rows from before Google sign-in; a row linked to another Google
+// subject is never relinked.
 func UpsertUser(ctx context.Context, tx pgx.Tx, uid, email, name string) (u *model.User, created bool, err error) {
 	if u, err = scanUser(tx.QueryRow(ctx, `SELECT `+userCols+` FROM app_user WHERE google_sub = $1`, uid)); err == nil {
 		return u, false, nil

@@ -43,6 +43,13 @@ func NewGoogle(clientID, clientSecret string) *Google {
 	}
 }
 
+// WithEndpoints points the client at other token and userinfo endpoints,
+// such as a local stand-in for Google.
+func (g *Google) WithEndpoints(tokenURL, userinfoURL string) *Google {
+	g.tokenURL, g.userinfoURL = tokenURL, userinfoURL
+	return g
+}
+
 // PKCEChallengeS256 is the S256 code challenge of a verifier.
 func PKCEChallengeS256(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))

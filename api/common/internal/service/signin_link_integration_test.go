@@ -65,6 +65,51 @@ func TestGoogleSignInLinking(t *testing.T) {
 		t.Fatalf("want ErrLinkedToOtherAccount after linking, got %v", err)
 	}
 
+	// A pending invite for a linked address stays pending when another
+	// Google account signs in with that address.
+	host := e.signIn(t, "100000000000000000006", "host@example.com")
+	linda := e.signIn(t, "100000000000000000007", "linda@example.com")
+	err = e.db.AsSystem(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO org_member (org_id, user_id, email, role, status) VALUES ($1, NULL, 'linda@example.com', 'member', 'pending')`, host.OrgID)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.identity.SignIn(ctx, &auth.Identity{UID: "100000000000000000008", Email: "linda@example.com"}); !errors.Is(err, repository.ErrLinkedToOtherAccount) {
+		t.Fatalf("want ErrLinkedToOtherAccount, got %v", err)
+	}
+	var status string
+	var inviteUser *string
+	err = e.db.AsSystem(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT status, user_id::text FROM org_member WHERE org_id = $1 AND lower(email) = 'linda@example.com'`, host.OrgID).Scan(&status, &inviteUser)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != "pending" || inviteUser != nil {
+		t.Fatalf("invite must stay pending with no user: status %q, user %v", status, inviteUser)
+	}
+	if got := e.googleSub(t, linda.UserID); got != "100000000000000000007" {
+		t.Fatalf("existing link changed to %q", got)
+	}
+
+	// An all-digit id from before Google sign-in is treated as a Google
+	// subject and kept.
+	var digitsID string
+	err = e.db.AsSystem(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `INSERT INTO app_user (google_sub, email, name) VALUES ('987654321', 'digits@example.com', 'Digits') RETURNING id`).Scan(&digitsID)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.identity.SignIn(ctx, &auth.Identity{UID: "100000000000000000009", Email: "digits@example.com"}); !errors.Is(err, repository.ErrLinkedToOtherAccount) {
+		t.Fatalf("want ErrLinkedToOtherAccount for an all-digit id, got %v", err)
+	}
+	if got := e.googleSub(t, digitsID); got != "987654321" {
+		t.Fatalf("all-digit id changed to %q", got)
+	}
+
 	// A new address still creates a new user.
 	if fresh := e.signIn(t, "100000000000000000005", "new@example.com"); fresh.UserID == ada.UserID || fresh.UserID == legacyID {
 		t.Fatal("a new address must create its own user")
