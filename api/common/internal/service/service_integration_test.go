@@ -262,7 +262,7 @@ func TestIntegration(t *testing.T) {
 	}
 
 	// ── Manual ledger entry ─────────────────────────────────────────────
-	date := time.Now().AddDate(0, 0, -3).Format("2006-01-02")
+	date := recentDate()
 	desc, amt, dir, food := "CHICKEN REPUBLIC IKEJA", 4500.0, "expense", catID["expense:Food"]
 	if _, err := e.ledger.CreateTxn(ctx, alice, service.TxnInput{Description: &desc, Amount: &amt, Direction: &dir, CategoryID: &food, TxnDate: &date}); err != nil {
 		t.Fatal(err)
@@ -575,7 +575,7 @@ func TestIncompleteImportNeedsAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	date := time.Now().AddDate(0, 0, -3).Format("2006-01-02")
+	date := recentDate()
 	row := func(desc string, dup bool, part int) map[string]any {
 		return map[string]any{"txn_date": date, "amount": 4500, "direction": "expense", "description": desc,
 			"category_name": "Food", "ai_categorized": false, "is_duplicate": dup, "source_part": part}
@@ -647,7 +647,7 @@ func TestCompleteImportConfirmsWithoutAcceptance(t *testing.T) {
 	if err := e.imports.OnUploadReceived(ctx, upload, e.statements.UploadRouter()); err != nil {
 		t.Fatal(err)
 	}
-	date := time.Now().AddDate(0, 0, -3).Format("2006-01-02")
+	date := recentDate()
 	processed, _ := json.Marshal(map[string]any{
 		"job_id": created.JobID, "org_id": alice.OrgID, "status": "completed", "file_type": "pdf",
 		"total_parsed": 1, "duplicates_found": 0,
@@ -671,4 +671,15 @@ func TestCompleteImportConfirmsWithoutAcceptance(t *testing.T) {
 	if res, err := e.imports.Confirm(ctx, alice, created.JobID, false); err != nil || res.Imported != 1 {
 		t.Fatalf("complete import confirm: %+v %v", res, err)
 	}
+}
+
+// recentDate is three days ago, but never before 1 January: the tests below
+// count rows "year to date", which last year's dates are not part of.
+func recentDate() string {
+	now := time.Now().UTC()
+	d := now.AddDate(0, 0, -3)
+	if d.Year() != now.Year() {
+		d = time.Date(now.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return d.Format("2006-01-02")
 }
